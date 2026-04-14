@@ -1,0 +1,63 @@
+---
+title: "MxRep Backend overview and platform introduction"
+description: "MxRep Backend is a Node.js/Express REST API connecting a Roblox simulator to a financial education app, with role-based access for four user tiers."
+---
+
+MxRep Backend is the server powering the MxRep educational platform — a system where professors configure production-line simulation games for students, and the resulting financial data feeds a frontend analytics app. It exposes two main surfaces: a `/roblox` route for ingesting raw simulator data, and `/tecbooks/mxrep` routes for the full educational platform workflow.
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Make your first authenticated API call in minutes
+  </Card>
+  <Card title="Architecture" icon="sitemap" href="/architecture">
+    Understand the hexagonal module structure
+  </Card>
+  <Card title="Authentication" icon="lock" href="/auth/overview">
+    Learn how JWT tokens and roles work
+  </Card>
+  <Card title="API Reference" icon="code" href="/api/auth">
+    Browse all endpoints by role panel
+  </Card>
+</CardGroup>
+
+## What MxRep Backend does
+
+The platform models a complete educational lifecycle for production-line finance courses:
+
+1. **Institutions** register and are approved by a super-admin
+2. **Professors** join institutions and configure simulation games — defining products (BOMs), expenses, assets, and employee templates
+3. **Students** enroll through professors' groups and classes, then run the simulation as a team
+4. **Runs** capture live financial state: capital, revenue, expenses, orders, and production metrics
+5. **Roblox** sends real-time production data to the backend as the simulation executes
+
+## Key capabilities
+
+<CardGroup cols={2}>
+  <Card title="Role-based access" icon="users">
+    Four roles — super-admin, admin, professor, student — each with scoped endpoints and JWT-enforced permissions
+  </Card>
+  <Card title="Game lifecycle management" icon="gamepad">
+    Professors create, activate, pause, and complete simulation games; students create and control their runs
+  </Card>
+  <Card title="Rich data models" icon="database">
+    15+ interconnected MongoDB collections covering institutions, users, games, runs, BOM templates, assets, employees, and more
+  </Card>
+  <Card title="Email-driven registration" icon="envelope">
+    Institutions, professors, and students follow request-verify-finalize flows with Nodemailer email delivery
+  </Card>
+</CardGroup>
+
+## Base URL
+
+All endpoints are served from port `3000`. In production, prefix every path with your host:
+
+```
+http://localhost:3000
+```
+
+The two top-level route namespaces are:
+
+| Namespace | Purpose |
+|-----------|---------|
+| `/roblox` | Roblox simulator data ingestion |
+| `/tecbooks/mxrep` | Educational platform (auth, registration, role panels) |

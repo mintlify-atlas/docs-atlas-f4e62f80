@@ -1,0 +1,123 @@
+---
+title: 'How to authenticate with the MxRep Backend REST API'
+description: 'Obtain a JWT bearer token by logging in, then attach it to every request using the Authorization header to access protected resources.'
+---
+
+Every protected route in the MxRep Backend requires a valid JWT bearer token. You obtain
+a token by posting your credentials to the login endpoint, then include that token in the
+`Authorization` header of every subsequent request. Tokens expire after 15 minutes, so
+your client must re-authenticate once the token expires.
+
+## Log in
+
+Send a `POST` request to `/tecbooks/mxrep/auth/login` with your email and password in the
+request body. On success, the API returns a token and basic user information.
+
+<CodeGroup>
+
+```bash Login
+curl -X POST https://your-api-host/tecbooks/mxrep/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{
+    "email": "user@university.edu",
+    "password": "your-password"
+  }'
+```
+
+</CodeGroup>
+
+**Successful response**
+
+```json
+{
+  "success": true,
+  "message": "Login successful",
+  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "user": {
+    "_id": "64a1f2c3e4b0a1234567890a",
+    "email": "user@university.edu",
+    "firstNames": "Jane",
+    "lastNames": "Doe",
+    "role": "student",
+    "institution": {
+      "name": "Universidad Nacional",
+      "slug": "unal",
+      "city": "Bogotá",
+      "country": "Colombia"
+    }
+  }
+}
+```
+
+<Note>
+  Tokens are valid for **15 minutes**. Your client should detect a `401` response and
+  prompt the user to log in again when the token expires.
+</Note>
+
+## Send the token in requests
+
+Include the token in the `Authorization` header of every request to a protected endpoint,
+using the `Bearer` scheme.
+
+```
+Authorization: Bearer <token>
+```
+
+<CodeGroup>
+
+```bash Authenticated request
+curl https://your-api-host/tecbooks/mxrep/some-protected-route \
+  -H "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+```
+
+</CodeGroup>
+
+## Forgot password
+
+If a user cannot log in, you can trigger a password-reset flow with:
+
+```
+GET /tecbooks/mxrep/auth/forgot-password
+```
+
+<Warning>
+  The forgot-password endpoint is not yet fully implemented. Do not rely on it in
+  production until confirmed otherwise.
+</Warning>
+
+## Error responses
+
+| Status | When it occurs |
+|--------|----------------|
+| `401 Unauthorized` | No token was provided, or credentials were invalid at login |
+| `403 Forbidden` | The token was provided but is invalid, expired, or lacks the required role for the requested route |
+
+**401 — no token provided**
+
+```json
+{
+  "error": "Unauthorized: No token provided"
+}
+```
+
+**403 — invalid or expired token**
+
+```json
+{
+  "error": "Forbidden: Invalid or expired token"
+}
+```
+
+**401 — bad credentials at login**
+
+```json
+{
+  "message": "Invalid email or password"
+}
+```
+
+<Tip>
+  Store the token in memory (e.g., a React state variable or an in-memory store) rather
+  than in `localStorage` to reduce XSS exposure. Re-authenticate after the 15-minute
+  window or when you receive a `401`.
+</Tip>

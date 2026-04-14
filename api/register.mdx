@@ -1,0 +1,688 @@
+---
+title: "Registration endpoints: students, professors, institutions"
+description: "Multi-step registration endpoints for students, professors, and institutions — each follows a request, verify, and finalize flow with email confirmation."
+---
+
+MxRep uses a multi-step registration model: a requester submits their details, the system sends a verification or approval email, and the account is finalized only after the link in that email is clicked. This design ensures every email address is confirmed and every institution affiliation is validated before an account becomes active.
+
+<Note>
+  Endpoints marked **rate-limited** accept at most **20 requests per 5-minute window** per IP address. Exceeding the limit returns `429 Too Many Requests`. This protects users from email-spam attacks.
+</Note>
+
+---
+
+## Utility
+
+### GET /tecbooks/mxrep/register/get-institutions
+
+Returns the list of all active institutions available for selection in registration forms. No authentication required.
+
+#### Response fields
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object[]" required>
+  Array of institution objects.
+  <Expandable title="institution properties">
+    <ResponseField name="name" type="string">
+      Full institution name.
+    </ResponseField>
+    <ResponseField name="slug" type="string">
+      URL-safe institution identifier.
+    </ResponseField>
+    <ResponseField name="domain" type="string">
+      Email domain associated with the institution (e.g. `universidad.edu.mx`).
+    </ResponseField>
+    <ResponseField name="city" type="string">
+      City where the institution is located.
+    </ResponseField>
+    <ResponseField name="country" type="string">
+      Country where the institution is located.
+    </ResponseField>
+    <ResponseField name="status" type="string">
+      `active` or `disactive`.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+#### Example
+
+<CodeGroup>
+
+```bash cURL
+curl --request GET \
+  --url https://api.example.com/tecbooks/mxrep/register/get-institutions
+```
+
+```json 200 OK
+{
+  "success": true,
+  "data": [
+    {
+      "name": "Universidad Nacional",
+      "slug": "universidad-nacional",
+      "domain": "universidad.edu.mx",
+      "city": "Mexico City",
+      "country": "Mexico",
+      "status": "active"
+    }
+  ]
+}
+```
+
+</CodeGroup>
+
+#### Error responses
+
+| Status | Condition |
+|--------|-----------|
+| `500`  | Internal server error while fetching institutions. |
+
+---
+
+## Student registration
+
+Student registration is a three-step flow: **request → verify → finalize**.
+
+### Step 1 — POST /tecbooks/mxrep/register/student/request
+
+<Note>
+  This endpoint is **rate-limited** (20 requests / 5 minutes per IP) to prevent verification-email spam.
+</Note>
+
+Validates the student's email against the institution's allowed domain, then sends a 30-minute single-use verification link to the provided address. No authentication required.
+
+#### Request body
+
+<ParamField body="email" type="string" required>
+  The student's institutional email address. Must match the domain registered for the selected institution.
+</ParamField>
+
+<ParamField body="institution" type="object" required>
+  The institution the student is registering with.
+  <Expandable title="properties">
+    <ParamField body="id" type="string" required>
+      MongoDB ObjectId of the institution (from `get-institutions`).
+    </ParamField>
+    <ParamField body="name" type="string" required>
+      Human-readable institution name.
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+#### Response fields
+
+<ResponseField name="success" type="boolean" required>
+  `true` when the verification email was sent.
+</ResponseField>
+
+<ResponseField name="message" type="string" required>
+  `"Verification email sent successfully. Please check your inbox."`
+</ResponseField>
+
+#### Example
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url https://api.example.com/tecbooks/mxrep/register/student/request \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "email": "ana.garcia@universidad.edu.mx",
+    "institution": {
+      "id": "664f1a2b3c4d5e6f7a8b9c0d",
+      "name": "Universidad Nacional"
+    }
+  }'
+```
+
+```json 200 OK
+{
+  "success": true,
+  "message": "Verification email sent successfully. Please check your inbox."
+}
+```
+
+</CodeGroup>
+
+#### Error responses
+
+| Status | Condition |
+|--------|-----------|
+| `400`  | Email domain does not match the institution's allowed domain, or required fields are missing. |
+| `429`  | Rate limit exceeded. Try again after the current 5-minute window expires. |
+| `500`  | Internal server error. |
+
+---
+
+### Step 2 — GET /tecbooks/mxrep/register/student/verify-token
+
+**Auth required:** `Authorization: Bearer <token>` — the JWT from the verification email link.
+
+Validates the JWT from the email link and confirms the email address is still available for registration. Returns the pre-filled data needed to render the account-creation form.
+
+#### Response fields
+
+<ResponseField name="success" type="boolean" required>
+  `true` when the token is valid and the email is still available.
+</ResponseField>
+
+<ResponseField name="message" type="string" required>
+  `"Token is valid"`
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  <Expandable title="properties">
+    <ResponseField name="email" type="string">
+      Verified email address from the token payload.
+    </ResponseField>
+    <ResponseField name="institutionId" type="string">
+      ObjectId of the institution from the token payload.
+    </ResponseField>
+    <ResponseField name="institutionName" type="string">
+      Human-readable institution name from the token payload.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+#### Example
+
+<CodeGroup>
+
+```bash cURL
+curl --request GET \
+  --url https://api.example.com/tecbooks/mxrep/register/student/verify-token \
+  --header 'Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...'
+```
+
+```json 200 OK
+{
+  "success": true,
+  "message": "Token is valid",
+  "data": {
+    "email": "ana.garcia@universidad.edu.mx",
+    "institutionId": "664f1a2b3c4d5e6f7a8b9c0d",
+    "institutionName": "Universidad Nacional"
+  }
+}
+```
+
+</CodeGroup>
+
+#### Error responses
+
+| Status | Condition |
+|--------|-----------|
+| `401`  | JWT is missing, malformed, or expired. |
+| `403`  | Token type is not `student-registration`. |
+| `409`  | The email address was registered after this token was issued. Request a new verification email. |
+
+---
+
+### Step 3 — POST /tecbooks/mxrep/register/student/finalize
+
+**Auth required:** `Authorization: Bearer <token>` — the same JWT from the email link.
+
+Creates the student account using the data from the token (email, institution) combined with the profile fields supplied in the request body. The email is taken from the verified token and cannot be overridden.
+
+#### Request body
+
+<ParamField body="firstNames" type="string" required>
+  The student's given name(s).
+</ParamField>
+
+<ParamField body="lastNames" type="string" required>
+  The student's family name(s).
+</ParamField>
+
+<ParamField body="password" type="string" required>
+  The account password chosen by the student.
+</ParamField>
+
+<ParamField body="department" type="string">
+  Optional department or faculty the student belongs to.
+</ParamField>
+
+#### Response fields
+
+<ResponseField name="success" type="boolean" required>
+  `true` when the account was created.
+</ResponseField>
+
+<ResponseField name="message" type="string" required>
+  `"Student account created successfully"`
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  <Expandable title="properties">
+    <ResponseField name="userId" type="string">
+      MongoDB ObjectId of the newly created user.
+    </ResponseField>
+    <ResponseField name="email" type="string">
+      Registered email address.
+    </ResponseField>
+    <ResponseField name="firstNames" type="string">
+      Stored given name(s).
+    </ResponseField>
+    <ResponseField name="lastNames" type="string">
+      Stored family name(s).
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+#### Example
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url https://api.example.com/tecbooks/mxrep/register/student/finalize \
+  --header 'Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "firstNames": "Ana",
+    "lastNames": "García",
+    "password": "s3cur3P@ssword",
+    "department": "Computer Science"
+  }'
+```
+
+```json 201 Created
+{
+  "success": true,
+  "message": "Student account created successfully",
+  "data": {
+    "userId": "664f1a2b3c4d5e6f7a8b9c0e",
+    "email": "ana.garcia@universidad.edu.mx",
+    "firstNames": "Ana",
+    "lastNames": "García"
+  }
+}
+```
+
+</CodeGroup>
+
+#### Error responses
+
+| Status | Condition |
+|--------|-----------|
+| `400`  | `firstNames`, `lastNames`, or `password` missing from the request body. |
+| `401`  | JWT is missing, malformed, or expired. |
+| `403`  | Token type is not `student-registration`. |
+| `500`  | Internal server error. |
+
+---
+
+## Professor registration
+
+Professor registration is a two-step flow initiated by the professor and completed by an admin. After submission, institution admins are notified by email. Once an admin approves the request, the professor receives an account-setup link (see [Account setup](#account-setup)).
+
+### POST /tecbooks/mxrep/register/professor/request
+
+<Note>
+  This endpoint is **rate-limited** (20 requests / 5 minutes per IP) to prevent notification spam to institution admins.
+</Note>
+
+Submits a professor registration request to the institution. No authentication required.
+
+#### Request body
+
+<ParamField body="email" type="string" required>
+  The professor's email address.
+</ParamField>
+
+<ParamField body="institution" type="string" required>
+  MongoDB ObjectId of the target institution (from `get-institutions`).
+</ParamField>
+
+<ParamField body="firstNames" type="string" required>
+  The professor's given name(s).
+</ParamField>
+
+<ParamField body="lastNames" type="string" required>
+  The professor's family name(s).
+</ParamField>
+
+<ParamField body="department" type="string" required>
+  The academic department the professor belongs to.
+</ParamField>
+
+#### Response fields
+
+<ResponseField name="success" type="boolean" required>
+  `true` when the request was created.
+</ResponseField>
+
+<ResponseField name="message" type="string" required>
+  `"Professor request created successfully. Institution admins have been notified."`
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  <Expandable title="properties">
+    <ResponseField name="requestId" type="string">
+      MongoDB ObjectId of the new professor request record.
+    </ResponseField>
+    <ResponseField name="status" type="string">
+      Initial status of the request: `pending`.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+#### Example
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url https://api.example.com/tecbooks/mxrep/register/professor/request \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "email": "carlos.mendez@universidad.edu.mx",
+    "institution": "664f1a2b3c4d5e6f7a8b9c0d",
+    "firstNames": "Carlos",
+    "lastNames": "Méndez",
+    "department": "Mathematics"
+  }'
+```
+
+```json 201 Created
+{
+  "success": true,
+  "message": "Professor request created successfully. Institution admins have been notified.",
+  "data": {
+    "requestId": "665a2b3c4d5e6f7a8b9c0d1e",
+    "status": "pending"
+  }
+}
+```
+
+</CodeGroup>
+
+#### Error responses
+
+| Status | Condition |
+|--------|-----------|
+| `400`  | `email`, `institution`, `firstNames`, or `lastNames` is missing. |
+| `429`  | Rate limit exceeded. |
+| `500`  | Internal server error. |
+
+---
+
+## Institution registration
+
+Submits a request to register an entirely new institution on the platform. MxRep staff review the request before activating the institution and creating the first admin account.
+
+### POST /tecbooks/mxrep/register/institution/request
+
+<Note>
+  This endpoint is **rate-limited** (20 requests / 5 minutes per IP).
+</Note>
+
+No authentication required.
+
+#### Request body
+
+<ParamField body="institution" type="object" required>
+  Details about the institution being registered.
+  <Expandable title="properties">
+    <ParamField body="name" type="string" required>
+      Full legal name of the institution.
+    </ParamField>
+    <ParamField body="slug" type="string" required>
+      URL-safe unique identifier for the institution (e.g. `universidad-nacional`).
+    </ParamField>
+    <ParamField body="domain" type="string" required>
+      Email domain that will be associated with the institution (e.g. `universidad.edu.mx`).
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+<ParamField body="city" type="string">
+  City where the institution is located.
+</ParamField>
+
+<ParamField body="country" type="string">
+  Country where the institution is located.
+</ParamField>
+
+<ParamField body="contactEmail" type="string" required>
+  Official contact email for the institution (used for platform communications).
+</ParamField>
+
+<ParamField body="phoneNumber" type="string" required>
+  Contact phone number for the institution.
+</ParamField>
+
+<ParamField body="email" type="string" required>
+  Email address of the person submitting the request (the prospective first admin or professor).
+</ParamField>
+
+<ParamField body="firstNames" type="string" required>
+  Given name(s) of the person submitting the request.
+</ParamField>
+
+<ParamField body="lastNames" type="string" required>
+  Family name(s) of the person submitting the request.
+</ParamField>
+
+<ParamField body="role" type="string" required>
+  Role the submitter will hold: `admin` or `professor`.
+</ParamField>
+
+<ParamField body="department" type="string">
+  Department of the submitter (relevant when `role` is `professor`).
+</ParamField>
+
+#### Response fields
+
+<ResponseField name="success" type="boolean" required>
+  `true` when the request was created.
+</ResponseField>
+
+<ResponseField name="message" type="string" required>
+  `"Institution request created successfully"`
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  The created institution request document, including its assigned `_id` and initial `status` of `pending`.
+</ResponseField>
+
+#### Example
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url https://api.example.com/tecbooks/mxrep/register/institution/request \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "institution": {
+      "name": "Instituto Tecnológico del Norte",
+      "slug": "itn",
+      "domain": "itn.edu.mx"
+    },
+    "city": "Monterrey",
+    "country": "Mexico",
+    "contactEmail": "contacto@itn.edu.mx",
+    "phoneNumber": "+52-81-1234-5678",
+    "email": "director@itn.edu.mx",
+    "firstNames": "Luis",
+    "lastNames": "Torres",
+    "role": "admin"
+  }'
+```
+
+```json 201 Created
+{
+  "success": true,
+  "message": "Institution request created successfully",
+  "data": {
+    "_id": "666b3c4d5e6f7a8b9c0d1e2f",
+    "name": "Instituto Tecnológico del Norte",
+    "slug": "itn",
+    "domain": "itn.edu.mx",
+    "status": "pending"
+  }
+}
+```
+
+</CodeGroup>
+
+#### Error responses
+
+| Status | Condition |
+|--------|-----------|
+| `400`  | Required fields are missing or invalid. |
+| `429`  | Rate limit exceeded. |
+| `500`  | Internal server error. |
+
+---
+
+## Account setup
+
+After a professor request is approved by an admin, or when a new admin account is created by MxRep staff, the user receives an email containing an account-setup link. These endpoints handle the final account activation step.
+
+<Info>
+  Valid token types for these endpoints are `admin-account-setup` and `professor-account-setup`. Tokens of any other type are rejected with `403`.
+</Info>
+
+### GET /tecbooks/mxrep/register/account/verify-token
+
+**Auth required:** `Authorization: Bearer <token>` — the JWT from the account-setup email link.
+
+Validates the setup token and returns the user's pre-existing profile data so the setup form can be pre-filled.
+
+#### Response fields
+
+<ResponseField name="success" type="boolean" required>
+  `true` when the token is valid.
+</ResponseField>
+
+<ResponseField name="message" type="string" required>
+  `"Token is valid"`
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  User details retrieved from the database for the account being set up.
+</ResponseField>
+
+#### Example
+
+<CodeGroup>
+
+```bash cURL
+curl --request GET \
+  --url https://api.example.com/tecbooks/mxrep/register/account/verify-token \
+  --header 'Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...'
+```
+
+```json 200 OK
+{
+  "success": true,
+  "message": "Token is valid",
+  "data": {
+    "_id": "664f1a2b3c4d5e6f7a8b9c0f",
+    "email": "carlos.mendez@universidad.edu.mx",
+    "firstNames": "Carlos",
+    "lastNames": "Méndez",
+    "role": "professor"
+  }
+}
+```
+
+</CodeGroup>
+
+#### Error responses
+
+| Status | Condition |
+|--------|-----------|
+| `401`  | JWT is missing, malformed, or expired. |
+| `403`  | Token type is not `admin-account-setup` or `professor-account-setup`. |
+| `404`  | User referenced by the token no longer exists. |
+| `500`  | Internal server error. |
+
+---
+
+### POST /tecbooks/mxrep/register/account/setup
+
+**Auth required:** `Authorization: Bearer <token>` — the same JWT from the account-setup email link.
+
+Sets the user's password and marks the account as active. After a successful call the user can log in via [`POST /tecbooks/mxrep/auth/login`](/api/auth#post-tecbooksmxrepauthlogin).
+
+#### Request body
+
+<ParamField body="password" type="string" required>
+  The password the user wants to set for their account.
+</ParamField>
+
+#### Response fields
+
+<ResponseField name="success" type="boolean" required>
+  `true` when setup completed.
+</ResponseField>
+
+<ResponseField name="message" type="string" required>
+  `"Account setup completed successfully. You can now log in."`
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  <Expandable title="properties">
+    <ResponseField name="userId" type="string">
+      MongoDB ObjectId of the activated user.
+    </ResponseField>
+    <ResponseField name="email" type="string">
+      User's email address.
+    </ResponseField>
+    <ResponseField name="firstNames" type="string">
+      User's given name(s).
+    </ResponseField>
+    <ResponseField name="lastNames" type="string">
+      User's family name(s).
+    </ResponseField>
+    <ResponseField name="role" type="string">
+      Assigned role: `admin` or `professor`.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+#### Example
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url https://api.example.com/tecbooks/mxrep/register/account/setup \
+  --header 'Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "password": "s3cur3P@ssword"
+  }'
+```
+
+```json 200 OK
+{
+  "success": true,
+  "message": "Account setup completed successfully. You can now log in.",
+  "data": {
+    "userId": "664f1a2b3c4d5e6f7a8b9c0f",
+    "email": "carlos.mendez@universidad.edu.mx",
+    "firstNames": "Carlos",
+    "lastNames": "Méndez",
+    "role": "professor"
+  }
+}
+```
+
+</CodeGroup>
+
+#### Error responses
+
+| Status | Condition |
+|--------|-----------|
+| `400`  | `password` is missing from the request body. |
+| `401`  | JWT is missing, malformed, or expired. |
+| `403`  | Token type is not `admin-account-setup` or `professor-account-setup`. |
+| `500`  | Internal server error. |

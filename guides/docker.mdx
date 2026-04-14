@@ -1,0 +1,145 @@
+---
+title: 'Build and run MxRep Backend with Docker containers'
+description: 'Step-by-step guide to building and running the MxRep Backend Docker image, including environment variable injection and production configuration.'
+---
+
+Docker is the recommended way to deploy MxRep Backend to any environment. The project ships with a two-stage Dockerfile that produces a lean production image based on Node.js 20 Alpine, with `NODE_ENV` set to `production` and no development dependencies included.
+
+<Note>
+The `.dockerignore` file excludes `.env`, `node_modules`, `.git`, and markdown files from the build context. You must inject environment variables at runtime using `--env-file` or `-e` flags—the image itself contains no secrets.
+</Note>
+
+## Dockerfile overview
+
+The build uses two stages to keep the final image small. The `builder` stage installs production dependencies with `npm ci --only=production`, then the second stage copies those modules and the application code into a clean image.
+
+```dockerfile Dockerfile
+# Build stage
+FROM node:20-alpine AS builder
+
+WORKDIR /app
+
+# Copy package files
+COPY package*.json ./
+
+# Install dependencies
+RUN npm ci --only=production
+
+# Copy source code
+COPY . .
+
+# Production stage
+FROM node:20-alpine
+
+WORKDIR /app
+
+# Copy dependencies from builder
+COPY --from=builder /app/node_modules ./node_modules
+
+# Copy application code
+COPY . .
+
+# Expose the port the app runs on
+EXPOSE 3000
+
+# Set NODE_ENV
+ENV NODE_ENV=production
+
+# Start the application
+CMD ["node", "server.js"]
+```
+
+The application listens on port `3000`. `NODE_ENV=production` is baked into the image, so you do not need to pass it at runtime.
+
+## Build and run
+
+<Steps>
+  <Step title="Prepare your environment file">
+    Create a `.env` file with all required variables before building. The image does not include any credentials, so the file must be present when you run the container.
+
+    ```bash
+    cp .env.example .env
+    # Edit .env and fill in real values
+    ```
+
+    See the [environment variables guide](/guides/environment) for the full variable reference.
+  </Step>
+
+  <Step title="Build the Docker image">
+    Run the following command from the project root (the directory that contains the `Dockerfile`):
+
+    ```bash
+    docker build -t mxrep-backend .
+    ```
+
+    The `-t mxrep-backend` flag tags the image so you can reference it by name. The first build downloads the base image and installs dependencies; subsequent builds reuse the layer cache and are faster.
+  </Step>
+
+  <Step title="Run the container">
+    Start the container and inject your environment variables using `--env-file`:
+
+    ```bash
+    docker run --env-file .env -p 3000:3000 mxrep-backend
+    ```
+
+    The `-p 3000:3000` flag maps port 3000 on the container to port 3000 on your host, making the API available at `http://localhost:3000`.
+  </Step>
+</Steps>
+
+## Environment variable injection
+
+You have two options for passing environment variables to the container.
+
+<Tabs>
+  <Tab title="--env-file (recommended)">
+    Pass the entire `.env` file in a single flag. This is the cleanest approach and avoids leaking secrets into your shell history.
+
+    ```bash
+    docker run --env-file .env -p 3000:3000 mxrep-backend
+    ```
+  </Tab>
+  <Tab title="-e flags">
+    Pass each variable individually. Useful for CI pipelines where secrets come from a secret store rather than a file on disk.
+
+    ```bash
+    docker run \
+      -e JWT_SECRET="your-secret" \
+      -e MONGO_USER="your-mongo-username" \
+      -e MONGO_PASSWORD="your-mongo-password" \
+      -e GmailUser="your-gmail@gmail.com" \
+      -e GmailPassword="your-app-password" \
+      -e GmailName='"TecBooks <your-gmail@gmail.com>"' \
+      -e SALT_ROUNDS=10 \
+      -p 3000:3000 \
+      mxrep-backend
+    ```
+  </Tab>
+</Tabs>
+
+## Running in detached mode
+
+To keep the container running in the background, add the `-d` flag:
+
+```bash
+docker run -d --env-file .env -p 3000:3000 --name mxrep-backend mxrep-backend
+```
+
+Check that the container started successfully:
+
+```bash
+docker ps
+docker logs mxrep-backend
+```
+
+You should see `Connected to MongoDB Atlas` in the logs if the database credentials are correct.
+
+## Production considerations
+
+<Note>
+`NODE_ENV=production` is already set inside the image. Do not override it to `development` in production, as this can enable verbose error output and disable security-relevant middleware behavior.
+</Note>
+
+- **Secrets management**: Avoid storing `.env` files on production hosts. Use your cloud provider's secret manager (AWS Secrets Manager, Google Secret Manager, Azure Key Vault) and inject values as environment variables in your container orchestration configuration (ECS task definition, Kubernetes secret, etc.).
+- **Port binding**: In production, place the container behind a reverse proxy such as Nginx or a cloud load balancer. Bind the container port to `127.0.0.1` instead of `0.0.0.0` if the proxy runs on the same host: `-p 127.0.0.1:3000:3000`.
+- **Restart policy**: Add `--restart unless-stopped` to keep the container running after a crash or host reboot.
+- **Health checks**: Consider adding a Docker `HEALTHCHECK` instruction or a `/health` endpoint to your container orchestrator's health probe configuration so unhealthy containers are detected and replaced automatically.

@@ -1,0 +1,1643 @@
+---
+title: 'Professor panel — games, groups, classes, and templates'
+description: 'Endpoints for professors to manage games, groups, classes, teams, and simulation templates. All endpoints require a professor role JWT.'
+---
+
+The professor panel is the primary surface through which professors design and run business simulations. Endpoints are organized into five domains — games, groups, classes, teams, and templates — plus a legacy game-configuration section. All routes are mounted under `/tecbooks/mxrep/professor-panel` and derive the professor's identity and institution from the JWT.
+
+<Note>
+  **Role required:** `professor`
+
+  Every request must include a valid JWT in the `Authorization` header:
+
+  ```
+  Authorization: Bearer <token>
+  ```
+</Note>
+
+<Warning>
+  Requests made without a valid `professor` JWT will receive a `403 Forbidden` response. Professors can only manage resources they own.
+</Warning>
+
+---
+
+## Games
+
+<Accordion title="GET /get-my-games — list the professor's games">
+
+Returns all games created by the authenticated professor.
+
+<CodeGroup>
+
+```bash cURL
+curl --request GET \
+  --url https://api.example.com/tecbooks/mxrep/professor-panel/get-my-games \
+  --header 'Authorization: Bearer <token>'
+```
+
+</CodeGroup>
+
+**Response**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object[]" required>
+  Array of game objects.
+
+  <Expandable title="Game properties">
+    <ResponseField name="_id" type="string">
+      MongoDB ObjectId of the game.
+    </ResponseField>
+    <ResponseField name="name" type="string">
+      Display name of the game.
+    </ResponseField>
+    <ResponseField name="code" type="string">
+      Unique join code students use to access the game.
+    </ResponseField>
+    <ResponseField name="description" type="string">
+      Optional description of the game.
+    </ResponseField>
+    <ResponseField name="groupId" type="string">
+      ObjectId of the group this game is assigned to.
+    </ResponseField>
+    <ResponseField name="configurationId" type="string">
+      ObjectId of the GameConfiguration used for this game.
+    </ResponseField>
+    <ResponseField name="status" type="string">
+      Game lifecycle status. One of `draft`, `active`, `paused`, `completed`, or `archived`.
+    </ResponseField>
+    <ResponseField name="startDate" type="string">
+      ISO 8601 timestamp of when the game was activated (optional).
+    </ResponseField>
+    <ResponseField name="endDate" type="string">
+      ISO 8601 timestamp of when the game was completed (optional).
+    </ResponseField>
+    <ResponseField name="createdAt" type="string">
+      ISO 8601 timestamp of when the game was created.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="count" type="number" required>
+  Total number of games returned.
+</ResponseField>
+
+</Accordion>
+
+<Accordion title="GET /get-game — get a single game">
+
+Returns a single game by ID. Only the owning professor can retrieve it.
+
+**Query parameters**
+
+<ParamField query="gameId" type="string" required>
+  MongoDB ObjectId of the game to retrieve.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl --request GET \
+  --url 'https://api.example.com/tecbooks/mxrep/professor-panel/get-game?gameId=64a1f2b3c4d5e6f7a8b9c0d6' \
+  --header 'Authorization: Bearer <token>'
+```
+
+</CodeGroup>
+
+**Response**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  The matching game object. See Game properties under [GET /get-my-games](#get-get-my-games) for field descriptions.
+</ResponseField>
+
+</Accordion>
+
+<Accordion title="POST /create-game — create a new game">
+
+Creates a new game with auto-resolved dependencies. You must select at least one BOM; the system then resolves the required materials, processes, assets, jobs, and skills automatically.
+
+**Request body**
+
+<ParamField body="groupId" type="string" required>
+  ObjectId of the group this game is assigned to.
+</ParamField>
+
+<ParamField body="name" type="string" required>
+  Display name of the game.
+</ParamField>
+
+<ParamField body="selectedBOMIds" type="string[]" required>
+  Array of BOM ObjectIds defining which products students can manufacture. At least one is required.
+</ParamField>
+
+<ParamField body="description" type="string">
+  Optional description of the game.
+</ParamField>
+
+<ParamField body="selectedExpenseIds" type="string[]">
+  Array of ExpenseTemplate ObjectIds for fixed costs to include.
+</ParamField>
+
+<ParamField body="ordersConfig" type="object">
+  Custom order distribution settings. Defaults are applied when omitted.
+</ParamField>
+
+<ParamField body="premisesConfig" type="object">
+  Custom premises settings. Defaults are applied when omitted.
+</ParamField>
+
+<ParamField body="premisesConfigId" type="string">
+  ObjectId of an existing premises configuration to use instead of providing `premisesConfig`.
+</ParamField>
+
+<ParamField body="initialCapital" type="number" default="1000000">
+  Starting capital for each team's run.
+</ParamField>
+
+<ParamField body="gameDurationMonths" type="number" default="12">
+  Duration of the simulation in months.
+</ParamField>
+
+<ParamField body="configurationName" type="string">
+  Name for the generated GameConfiguration record.
+</ParamField>
+
+<ParamField body="configurationDescription" type="string">
+  Description for the generated GameConfiguration record.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url https://api.example.com/tecbooks/mxrep/professor-panel/create-game \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "groupId": "64a1f2b3c4d5e6f7a8b9c0d7",
+    "name": "Supply Chain Simulation — Spring 2026",
+    "selectedBOMIds": ["64a1f2b3c4d5e6f7a8b9c0e1"],
+    "initialCapital": 1000000,
+    "gameDurationMonths": 12
+  }'
+```
+
+</CodeGroup>
+
+**Response — 201 Created**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  The newly created game object.
+</ResponseField>
+
+</Accordion>
+
+<Accordion title="POST /update-game — update game fields">
+
+Updates mutable fields on an existing game. Pass only the fields you want to change alongside the required `gameId`.
+
+**Request body**
+
+<ParamField body="gameId" type="string" required>
+  ObjectId of the game to update.
+</ParamField>
+
+<ParamField body="name" type="string">
+  New display name.
+</ParamField>
+
+<ParamField body="description" type="string">
+  New description.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url https://api.example.com/tecbooks/mxrep/professor-panel/update-game \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "gameId": "64a1f2b3c4d5e6f7a8b9c0d6",
+    "description": "Updated simulation for advanced students."
+  }'
+```
+
+</CodeGroup>
+
+**Response — 200 OK**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  The updated game object.
+</ResponseField>
+
+</Accordion>
+
+<Accordion title="POST /activate-game — set game status to active">
+
+Transitions a game from `draft` or `paused` to `active`, allowing students to start runs.
+
+**Request body**
+
+<ParamField body="gameId" type="string" required>
+  ObjectId of the game to activate.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url https://api.example.com/tecbooks/mxrep/professor-panel/activate-game \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{ "gameId": "64a1f2b3c4d5e6f7a8b9c0d6" }'
+```
+
+</CodeGroup>
+
+**Response — 200 OK**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  The updated game object with `status: "active"`.
+</ResponseField>
+
+</Accordion>
+
+<Accordion title="POST /pause-game — set game status to paused">
+
+Pauses an active game. Students cannot start new runs while the game is paused.
+
+**Request body**
+
+<ParamField body="gameId" type="string" required>
+  ObjectId of the game to pause.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url https://api.example.com/tecbooks/mxrep/professor-panel/pause-game \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{ "gameId": "64a1f2b3c4d5e6f7a8b9c0d6" }'
+```
+
+</CodeGroup>
+
+**Response — 200 OK**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  The updated game object with `status: "paused"`.
+</ResponseField>
+
+</Accordion>
+
+<Accordion title="POST /complete-game — set game status to completed">
+
+Marks a game as completed. This is a terminal state; the game cannot be reactivated afterward.
+
+**Request body**
+
+<ParamField body="gameId" type="string" required>
+  ObjectId of the game to complete.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url https://api.example.com/tecbooks/mxrep/professor-panel/complete-game \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{ "gameId": "64a1f2b3c4d5e6f7a8b9c0d6" }'
+```
+
+</CodeGroup>
+
+**Response — 200 OK**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  The updated game object with `status: "completed"`.
+</ResponseField>
+
+</Accordion>
+
+<Accordion title="POST /delete-game — delete a game">
+
+Permanently deletes a game record. This action cannot be undone.
+
+**Request body**
+
+<ParamField body="gameId" type="string" required>
+  ObjectId of the game to delete.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url https://api.example.com/tecbooks/mxrep/professor-panel/delete-game \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{ "gameId": "64a1f2b3c4d5e6f7a8b9c0d6" }'
+```
+
+</CodeGroup>
+
+**Response — 200 OK**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  The deleted game object.
+</ResponseField>
+
+</Accordion>
+
+---
+
+## Groups
+
+Groups are cohorts of students assigned to a class. A game is always linked to one group.
+
+<Accordion title="GET /get-my-groups — list the professor's groups">
+
+Returns all groups owned by the authenticated professor.
+
+<CodeGroup>
+
+```bash cURL
+curl --request GET \
+  --url https://api.example.com/tecbooks/mxrep/professor-panel/get-my-groups \
+  --header 'Authorization: Bearer <token>'
+```
+
+</CodeGroup>
+
+**Response**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object[]" required>
+  Array of group objects.
+
+  <Expandable title="Group properties">
+    <ResponseField name="_id" type="string">
+      MongoDB ObjectId of the group.
+    </ResponseField>
+    <ResponseField name="classId" type="string">
+      ObjectId of the class this group belongs to.
+    </ResponseField>
+    <ResponseField name="name" type="string">
+      Display name of the group.
+    </ResponseField>
+    <ResponseField name="description" type="string">
+      Optional description.
+    </ResponseField>
+    <ResponseField name="code" type="string">
+      Unique code for this group.
+    </ResponseField>
+    <ResponseField name="members" type="string[]">
+      Array of student user ObjectIds in this group.
+    </ResponseField>
+    <ResponseField name="status" type="string">
+      Group status. One of `active` or `inactive`.
+    </ResponseField>
+    <ResponseField name="createdAt" type="string">
+      ISO 8601 timestamp of when the group was created.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="count" type="number" required>
+  Total number of groups returned.
+</ResponseField>
+
+</Accordion>
+
+<Accordion title="GET /get-group — get a single group">
+
+Returns a single group by ID.
+
+**Query parameters**
+
+<ParamField query="groupId" type="string" required>
+  MongoDB ObjectId of the group to retrieve.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl --request GET \
+  --url 'https://api.example.com/tecbooks/mxrep/professor-panel/get-group?groupId=64a1f2b3c4d5e6f7a8b9c0d8' \
+  --header 'Authorization: Bearer <token>'
+```
+
+</CodeGroup>
+
+**Response**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  The matching group object.
+</ResponseField>
+
+</Accordion>
+
+<Accordion title="GET /get-students-by-group — list students in a group">
+
+Returns all students who are members of a specific group.
+
+**Query parameters**
+
+<ParamField query="groupId" type="string" required>
+  MongoDB ObjectId of the group.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl --request GET \
+  --url 'https://api.example.com/tecbooks/mxrep/professor-panel/get-students-by-group?groupId=64a1f2b3c4d5e6f7a8b9c0d8' \
+  --header 'Authorization: Bearer <token>'
+```
+
+</CodeGroup>
+
+**Response**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object[]" required>
+  Array of student user objects.
+</ResponseField>
+
+<ResponseField name="count" type="number" required>
+  Total number of students returned.
+</ResponseField>
+
+</Accordion>
+
+<Accordion title="GET /get-institution-students — list all institution students">
+
+Returns all students in the professor's institution. Useful for populating group membership selections.
+
+<CodeGroup>
+
+```bash cURL
+curl --request GET \
+  --url https://api.example.com/tecbooks/mxrep/professor-panel/get-institution-students \
+  --header 'Authorization: Bearer <token>'
+```
+
+</CodeGroup>
+
+**Response**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object[]" required>
+  Array of student user objects.
+</ResponseField>
+
+<ResponseField name="count" type="number" required>
+  Total number of students returned.
+</ResponseField>
+
+</Accordion>
+
+<Accordion title="POST /create-group — create a new group">
+
+Creates a new group within a class.
+
+**Request body**
+
+<ParamField body="classId" type="string" required>
+  ObjectId of the class this group belongs to.
+</ParamField>
+
+<ParamField body="name" type="string" required>
+  Display name of the group.
+</ParamField>
+
+<ParamField body="description" type="string">
+  Optional description of the group.
+</ParamField>
+
+<ParamField body="code" type="string" required>
+  Unique code for the group.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url https://api.example.com/tecbooks/mxrep/professor-panel/create-group \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "classId": "64a1f2b3c4d5e6f7a8b9c0d9",
+    "name": "Group A",
+    "code": "GRP-A"
+  }'
+```
+
+</CodeGroup>
+
+**Response — 201 Created**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  The newly created group object.
+</ResponseField>
+
+</Accordion>
+
+<Accordion title="POST /update-group — update group fields">
+
+Updates mutable fields on an existing group.
+
+**Request body**
+
+<ParamField body="groupId" type="string" required>
+  ObjectId of the group to update.
+</ParamField>
+
+<ParamField body="name" type="string">
+  New display name.
+</ParamField>
+
+<ParamField body="description" type="string">
+  New description.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url https://api.example.com/tecbooks/mxrep/professor-panel/update-group \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "groupId": "64a1f2b3c4d5e6f7a8b9c0d8",
+    "name": "Group Alpha"
+  }'
+```
+
+</CodeGroup>
+
+**Response — 200 OK**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  The updated group object.
+</ResponseField>
+
+</Accordion>
+
+<Accordion title="POST /group/add-student — add a student to a group">
+
+Adds a student to a group's `members` list.
+
+**Request body**
+
+<ParamField body="groupId" type="string" required>
+  ObjectId of the target group.
+</ParamField>
+
+<ParamField body="studentId" type="string" required>
+  ObjectId of the student to add.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url https://api.example.com/tecbooks/mxrep/professor-panel/group/add-student \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "groupId": "64a1f2b3c4d5e6f7a8b9c0d8",
+    "studentId": "64a1f2b3c4d5e6f7a8b9c0da"
+  }'
+```
+
+</CodeGroup>
+
+**Response — 200 OK**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  The updated group object with the student added.
+</ResponseField>
+
+</Accordion>
+
+<Accordion title="POST /group/remove-student — remove a student from a group">
+
+Removes a student from a group's `members` list.
+
+**Request body**
+
+<ParamField body="groupId" type="string" required>
+  ObjectId of the target group.
+</ParamField>
+
+<ParamField body="studentId" type="string" required>
+  ObjectId of the student to remove.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url https://api.example.com/tecbooks/mxrep/professor-panel/group/remove-student \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "groupId": "64a1f2b3c4d5e6f7a8b9c0d8",
+    "studentId": "64a1f2b3c4d5e6f7a8b9c0da"
+  }'
+```
+
+</CodeGroup>
+
+**Response — 200 OK**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  The updated group object with the student removed.
+</ResponseField>
+
+</Accordion>
+
+<Accordion title="POST /delete-group — delete a group">
+
+Permanently deletes a group record.
+
+**Request body**
+
+<ParamField body="groupId" type="string" required>
+  ObjectId of the group to delete.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url https://api.example.com/tecbooks/mxrep/professor-panel/delete-group \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{ "groupId": "64a1f2b3c4d5e6f7a8b9c0d8" }'
+```
+
+</CodeGroup>
+
+**Response — 200 OK**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  The deleted group object.
+</ResponseField>
+
+</Accordion>
+
+---
+
+## Classes
+
+Classes are the top-level organizational unit for a professor's student cohorts. Each class can contain multiple groups.
+
+<Accordion title="GET /get-my-classes — list the professor's classes">
+
+Returns all classes created by the authenticated professor.
+
+<CodeGroup>
+
+```bash cURL
+curl --request GET \
+  --url https://api.example.com/tecbooks/mxrep/professor-panel/get-my-classes \
+  --header 'Authorization: Bearer <token>'
+```
+
+</CodeGroup>
+
+**Response**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object[]" required>
+  Array of class objects.
+
+  <Expandable title="Class properties">
+    <ResponseField name="_id" type="string">
+      MongoDB ObjectId of the class.
+    </ResponseField>
+    <ResponseField name="institutionId" type="string">
+      ObjectId of the institution this class belongs to.
+    </ResponseField>
+    <ResponseField name="name" type="string">
+      Display name of the class.
+    </ResponseField>
+    <ResponseField name="description" type="string">
+      Optional description of the class.
+    </ResponseField>
+    <ResponseField name="code" type="string">
+      Unique code for the class.
+    </ResponseField>
+    <ResponseField name="createdAt" type="string">
+      ISO 8601 timestamp of when the class was created.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="count" type="number" required>
+  Total number of classes returned.
+</ResponseField>
+
+</Accordion>
+
+<Accordion title="GET /get-class — get a single class">
+
+Returns a single class by ID.
+
+**Query parameters**
+
+<ParamField query="classId" type="string" required>
+  MongoDB ObjectId of the class to retrieve.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl --request GET \
+  --url 'https://api.example.com/tecbooks/mxrep/professor-panel/get-class?classId=64a1f2b3c4d5e6f7a8b9c0d9' \
+  --header 'Authorization: Bearer <token>'
+```
+
+</CodeGroup>
+
+**Response**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  The matching class object.
+</ResponseField>
+
+</Accordion>
+
+<Accordion title="POST /create-class — create a new class">
+
+Creates a new class for the professor's institution.
+
+**Request body**
+
+<ParamField body="name" type="string" required>
+  Display name of the class.
+</ParamField>
+
+<ParamField body="code" type="string" required>
+  Unique code for the class.
+</ParamField>
+
+<ParamField body="description" type="string">
+  Optional description of the class.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url https://api.example.com/tecbooks/mxrep/professor-panel/create-class \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "name": "Operations Management — Spring 2026",
+    "code": "OM-SP26"
+  }'
+```
+
+</CodeGroup>
+
+**Response — 201 Created**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  The newly created class object.
+</ResponseField>
+
+</Accordion>
+
+<Accordion title="POST /update-class — update class fields">
+
+Updates mutable fields on an existing class.
+
+**Request body**
+
+<ParamField body="classId" type="string" required>
+  ObjectId of the class to update.
+</ParamField>
+
+<ParamField body="name" type="string">
+  New display name.
+</ParamField>
+
+<ParamField body="description" type="string">
+  New description.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url https://api.example.com/tecbooks/mxrep/professor-panel/update-class \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "classId": "64a1f2b3c4d5e6f7a8b9c0d9",
+    "description": "Advanced track for graduate students."
+  }'
+```
+
+</CodeGroup>
+
+**Response — 200 OK**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  The updated class object.
+</ResponseField>
+
+</Accordion>
+
+<Accordion title="POST /delete-class — delete a class">
+
+Permanently deletes a class record.
+
+**Request body**
+
+<ParamField body="classId" type="string" required>
+  ObjectId of the class to delete.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url https://api.example.com/tecbooks/mxrep/professor-panel/delete-class \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{ "classId": "64a1f2b3c4d5e6f7a8b9c0d9" }'
+```
+
+</CodeGroup>
+
+**Response — 200 OK**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  The deleted class object.
+</ResponseField>
+
+</Accordion>
+
+---
+
+## Teams
+
+Teams are groups of students competing within a single game. Each team gets its own simulation run.
+
+<Accordion title="GET /get-teams-by-game — list teams for a game">
+
+Returns all teams associated with a specific game.
+
+**Query parameters**
+
+<ParamField query="gameId" type="string" required>
+  MongoDB ObjectId of the game.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl --request GET \
+  --url 'https://api.example.com/tecbooks/mxrep/professor-panel/get-teams-by-game?gameId=64a1f2b3c4d5e6f7a8b9c0d6' \
+  --header 'Authorization: Bearer <token>'
+```
+
+</CodeGroup>
+
+**Response**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object[]" required>
+  Array of team objects.
+
+  <Expandable title="Team properties">
+    <ResponseField name="_id" type="string">
+      MongoDB ObjectId of the team.
+    </ResponseField>
+    <ResponseField name="gameId" type="string">
+      ObjectId of the game this team belongs to.
+    </ResponseField>
+    <ResponseField name="name" type="string">
+      Display name of the team.
+    </ResponseField>
+    <ResponseField name="studentIds" type="string[]">
+      Array of student user ObjectIds on the team.
+    </ResponseField>
+    <ResponseField name="createdAt" type="string">
+      ISO 8601 timestamp of when the team was created.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="count" type="number" required>
+  Total number of teams returned.
+</ResponseField>
+
+</Accordion>
+
+<Accordion title="GET /get-team — get a single team">
+
+Returns a single team by ID.
+
+**Query parameters**
+
+<ParamField query="teamId" type="string" required>
+  MongoDB ObjectId of the team to retrieve.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl --request GET \
+  --url 'https://api.example.com/tecbooks/mxrep/professor-panel/get-team?teamId=64a1f2b3c4d5e6f7a8b9c0db' \
+  --header 'Authorization: Bearer <token>'
+```
+
+</CodeGroup>
+
+**Response**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  The matching team object.
+</ResponseField>
+
+</Accordion>
+
+<Accordion title="POST /create-team — create a new team">
+
+Creates a new team for a game and optionally seeds it with student members.
+
+**Request body**
+
+<ParamField body="gameId" type="string" required>
+  ObjectId of the game this team belongs to.
+</ParamField>
+
+<ParamField body="name" type="string" required>
+  Display name of the team.
+</ParamField>
+
+<ParamField body="studentIds" type="string[]">
+  Optional array of student ObjectIds to add to the team immediately.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url https://api.example.com/tecbooks/mxrep/professor-panel/create-team \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "gameId": "64a1f2b3c4d5e6f7a8b9c0d6",
+    "name": "Team Alpha",
+    "studentIds": ["64a1f2b3c4d5e6f7a8b9c0da"]
+  }'
+```
+
+</CodeGroup>
+
+**Response — 201 Created**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  The newly created team object.
+</ResponseField>
+
+</Accordion>
+
+<Accordion title="POST /update-team — update team fields">
+
+Updates mutable fields on an existing team.
+
+**Request body**
+
+<ParamField body="teamId" type="string" required>
+  ObjectId of the team to update.
+</ParamField>
+
+<ParamField body="name" type="string">
+  New display name.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url https://api.example.com/tecbooks/mxrep/professor-panel/update-team \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "teamId": "64a1f2b3c4d5e6f7a8b9c0db",
+    "name": "Team Alpha — Revised"
+  }'
+```
+
+</CodeGroup>
+
+**Response — 200 OK**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  The updated team object.
+</ResponseField>
+
+</Accordion>
+
+<Accordion title="POST /team/add-student — add a student to a team">
+
+Adds a student to a team's `studentIds` list.
+
+**Request body**
+
+<ParamField body="teamId" type="string" required>
+  ObjectId of the target team.
+</ParamField>
+
+<ParamField body="studentId" type="string" required>
+  ObjectId of the student to add.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url https://api.example.com/tecbooks/mxrep/professor-panel/team/add-student \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "teamId": "64a1f2b3c4d5e6f7a8b9c0db",
+    "studentId": "64a1f2b3c4d5e6f7a8b9c0da"
+  }'
+```
+
+</CodeGroup>
+
+**Response — 200 OK**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  The updated team object with the student added.
+</ResponseField>
+
+</Accordion>
+
+<Accordion title="POST /team/remove-student — remove a student from a team">
+
+Removes a student from a team's `studentIds` list.
+
+**Request body**
+
+<ParamField body="teamId" type="string" required>
+  ObjectId of the target team.
+</ParamField>
+
+<ParamField body="studentId" type="string" required>
+  ObjectId of the student to remove.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url https://api.example.com/tecbooks/mxrep/professor-panel/team/remove-student \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "teamId": "64a1f2b3c4d5e6f7a8b9c0db",
+    "studentId": "64a1f2b3c4d5e6f7a8b9c0da"
+  }'
+```
+
+</CodeGroup>
+
+**Response — 200 OK**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  The updated team object with the student removed.
+</ResponseField>
+
+</Accordion>
+
+---
+
+## Templates
+
+Templates are reusable building blocks professors create to configure game simulations. Use `GET /templates` to see what is already available before creating new ones.
+
+<Accordion title="GET /templates — list all available templates">
+
+Returns all simulation templates (BOMs, employees, assets, materials, processes, expenses, jobs, and skills) available to the professor's institution.
+
+<CodeGroup>
+
+```bash cURL
+curl --request GET \
+  --url https://api.example.com/tecbooks/mxrep/professor-panel/templates \
+  --header 'Authorization: Bearer <token>'
+```
+
+</CodeGroup>
+
+**Response**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  Object containing arrays for each template type: `boms`, `employees`, `assets`, `materials`, `processes`, `expenses`, `jobs`, `skills`.
+</ResponseField>
+
+</Accordion>
+
+<Accordion title="GET /default-configs — get defaults for game creation">
+
+Returns default order distribution settings, default premises settings, default game settings (initial capital, duration), available BOMs, and available expenses for use on the Create Game page. The system automatically resolves the remaining dependencies (materials, processes, assets, jobs, skills, employees) based on selected BOMs.
+
+<CodeGroup>
+
+```bash cURL
+curl --request GET \
+  --url https://api.example.com/tecbooks/mxrep/professor-panel/default-configs \
+  --header 'Authorization: Bearer <token>'
+```
+
+</CodeGroup>
+
+**Response**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  Default configuration values and available selectable templates.
+</ResponseField>
+
+</Accordion>
+
+<Accordion title="POST /templates/bom — create a bill of materials">
+
+Creates a new BOM (bill of materials) template that defines a product and its required materials and manufacturing processes.
+
+**Request body**
+
+<ParamField body="name" type="string" required>
+  Name of the product defined by this BOM.
+</ParamField>
+
+<ParamField body="materials" type="object[]" required>
+  Array of material definitions required to manufacture the product.
+</ParamField>
+
+<ParamField body="processes" type="object[]" required>
+  Array of manufacturing process definitions required to produce the product.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url https://api.example.com/tecbooks/mxrep/professor-panel/templates/bom \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "name": "Standard Widget",
+    "materials": [...],
+    "processes": [...]
+  }'
+```
+
+</CodeGroup>
+
+**Response — 201 Created**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  The newly created BOM record.
+</ResponseField>
+
+</Accordion>
+
+<Accordion title="POST /templates/employee — create an employee template">
+
+Creates a new employee template that defines an employee type available for teams to hire during a simulation.
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url https://api.example.com/tecbooks/mxrep/professor-panel/templates/employee \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{ "name": "Assembly Technician", "salary": 3500, "skillIds": ["..."] }'
+```
+
+</CodeGroup>
+
+**Response — 201 Created**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  The newly created employee template record.
+</ResponseField>
+
+</Accordion>
+
+<Accordion title="POST /templates/asset — create an asset template">
+
+Creates a new asset template that defines a machine or facility available for teams to purchase during a simulation.
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url https://api.example.com/tecbooks/mxrep/professor-panel/templates/asset \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{ "name": "Injection Molder", "cost": 50000, "processIds": ["..."] }'
+```
+
+</CodeGroup>
+
+**Response — 201 Created**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  The newly created asset template record.
+</ResponseField>
+
+</Accordion>
+
+<Accordion title="POST /templates/material — create a material">
+
+Creates a new raw material available for use in BOM definitions.
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url https://api.example.com/tecbooks/mxrep/professor-panel/templates/material \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{ "name": "Steel Sheet", "unitCost": 12.5, "unit": "kg" }'
+```
+
+</CodeGroup>
+
+**Response — 201 Created**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  The newly created material record.
+</ResponseField>
+
+</Accordion>
+
+<Accordion title="POST /templates/process — create a manufacturing process">
+
+Creates a new manufacturing process template used to define production steps within BOMs.
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url https://api.example.com/tecbooks/mxrep/professor-panel/templates/process \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{ "name": "Stamping", "durationHours": 2, "requiredJobIds": ["..."] }'
+```
+
+</CodeGroup>
+
+**Response — 201 Created**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  The newly created process record.
+</ResponseField>
+
+</Accordion>
+
+<Accordion title="POST /templates/expense — create an expense template">
+
+Creates a recurring fixed-cost expense template that teams can incur during simulation runs.
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url https://api.example.com/tecbooks/mxrep/professor-panel/templates/expense \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{ "name": "Facility Rent", "monthlyCost": 15000 }'
+```
+
+</CodeGroup>
+
+**Response — 201 Created**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  The newly created expense template record.
+</ResponseField>
+
+</Accordion>
+
+<Accordion title="POST /templates/job — create a job role">
+
+Creates a job role template that maps to required skills and is associated with manufacturing processes.
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url https://api.example.com/tecbooks/mxrep/professor-panel/templates/job \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{ "name": "Welder", "requiredSkillIds": ["..."] }'
+```
+
+</CodeGroup>
+
+**Response — 201 Created**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  The newly created job record.
+</ResponseField>
+
+</Accordion>
+
+<Accordion title="POST /templates/skill — create a skill">
+
+Creates a skill that can be required by job templates.
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url https://api.example.com/tecbooks/mxrep/professor-panel/templates/skill \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{ "name": "MIG Welding", "level": "intermediate" }'
+```
+
+</CodeGroup>
+
+**Response — 201 Created**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  The newly created skill record.
+</ResponseField>
+
+</Accordion>
+
+---
+
+## Game configurations (legacy)
+
+These endpoints expose pre-built GameConfiguration records. The current recommended flow uses `POST /create-game` with `selectedBOMIds` instead, which generates configurations dynamically.
+
+<Accordion title="GET /game-configurations — list all configurations">
+
+Returns all available GameConfiguration records.
+
+<CodeGroup>
+
+```bash cURL
+curl --request GET \
+  --url https://api.example.com/tecbooks/mxrep/professor-panel/game-configurations \
+  --header 'Authorization: Bearer <token>'
+```
+
+</CodeGroup>
+
+**Response**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object[]" required>
+  Array of GameConfiguration objects.
+
+  <Expandable title="GameConfiguration properties">
+    <ResponseField name="_id" type="string">
+      MongoDB ObjectId of the configuration.
+    </ResponseField>
+    <ResponseField name="name" type="string">
+      Display name of the configuration.
+    </ResponseField>
+    <ResponseField name="description" type="string">
+      Optional description.
+    </ResponseField>
+    <ResponseField name="initialCapital" type="number">
+      Starting capital for each team. Default `1000000`.
+    </ResponseField>
+    <ResponseField name="gameDurationMonths" type="number">
+      Simulation duration in months. Default `12`.
+    </ResponseField>
+    <ResponseField name="premisesConfigId" type="string">
+      ObjectId of the associated PremisesConfig.
+    </ResponseField>
+    <ResponseField name="ordersConfigId" type="string">
+      ObjectId of the associated OrdersConfig.
+    </ResponseField>
+    <ResponseField name="availableAssetIds" type="string[]">
+      ObjectIds of AssetTemplates available in this configuration.
+    </ResponseField>
+    <ResponseField name="availableEmployeeIds" type="string[]">
+      ObjectIds of EmployeeTemplates available in this configuration.
+    </ResponseField>
+    <ResponseField name="availableBOMIds" type="string[]">
+      ObjectIds of BOMs available in this configuration.
+    </ResponseField>
+    <ResponseField name="availableExpenseIds" type="string[]">
+      ObjectIds of ExpenseTemplates available in this configuration.
+    </ResponseField>
+    <ResponseField name="availableMaterialIds" type="string[]">
+      ObjectIds of Materials available in this configuration.
+    </ResponseField>
+    <ResponseField name="availableProcessIds" type="string[]">
+      ObjectIds of Processes available in this configuration.
+    </ResponseField>
+    <ResponseField name="createdAt" type="string">
+      ISO 8601 timestamp of when the configuration was created.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="count" type="number" required>
+  Total number of configurations returned.
+</ResponseField>
+
+</Accordion>
+
+<Accordion title="GET /game-configuration — get a single configuration">
+
+Returns a single GameConfiguration by ID.
+
+**Query parameters**
+
+<ParamField query="configId" type="string" required>
+  MongoDB ObjectId of the configuration to retrieve.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl --request GET \
+  --url 'https://api.example.com/tecbooks/mxrep/professor-panel/game-configuration?configId=64a1f2b3c4d5e6f7a8b9c0dc' \
+  --header 'Authorization: Bearer <token>'
+```
+
+</CodeGroup>
+
+**Response**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  The matching GameConfiguration object. See GameConfiguration properties under [GET /game-configurations](#get-game-configurations) for field descriptions.
+</ResponseField>
+
+</Accordion>

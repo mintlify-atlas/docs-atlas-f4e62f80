@@ -1,0 +1,324 @@
+---
+title: 'Registration flows: institutions, professors, and students'
+description: 'Three distinct request-verify-finalize flows let students self-register, professors apply for access, and institutions onboard via super-admin approval.'
+---
+
+MxRep Backend supports three registration paths depending on who is joining the platform.
+Students verify their institutional email and set a password in one self-service flow.
+Professors request access through their institution and complete registration only after an
+admin approves the request. New institutions are reviewed by a super-admin before any
+accounts are created. All flows are rate-limited to 20 requests per 5-minute window per IP.
+
+<Tabs>
+  <Tab title="Student">
+
+Students register by verifying their institutional email address and then submitting their
+profile and password.
+
+<Steps>
+  <Step title="Request a verification email">
+    Submit your email and institution to begin registration. The API validates that your
+    email domain matches the institution's registered domain and sends you a time-limited
+    verification link.
+
+    ```bash
+    curl -X POST https://your-api-host/tecbooks/mxrep/register/student/request \
+      -H "Content-Type: application/json" \
+      -d '{
+        "email": "jane.doe@university.edu",
+        "institution": {
+          "id": "64a1f2c3e4b0a1234567890b",
+          "name": "Universidad Nacional"
+        }
+      }'
+    ```
+
+    **Response**
+
+    ```json
+    {
+      "success": true,
+      "message": "Verification email sent successfully. Please check your inbox."
+    }
+    ```
+
+    <Note>
+      You can retrieve the list of supported institutions with
+      `GET /tecbooks/mxrep/register/get-institutions` before submitting this request.
+    </Note>
+  </Step>
+
+  <Step title="Verify your email token">
+    The email you receive contains a link with a JWT. Your client passes that token to the
+    verify endpoint to confirm it is valid and retrieve the pre-filled registration data.
+
+    ```bash
+    curl https://your-api-host/tecbooks/mxrep/register/student/verify-token \
+      -H "Authorization: Bearer <token-from-email>"
+    ```
+
+    **Response**
+
+    ```json
+    {
+      "success": true,
+      "message": "Token is valid",
+      "data": {
+        "email": "jane.doe@university.edu",
+        "institutionId": "64a1f2c3e4b0a1234567890b",
+        "institutionName": "Universidad Nacional"
+      }
+    }
+    ```
+
+    The token is valid for **30 minutes**. If it expires, restart from step 1.
+  </Step>
+
+  <Step title="Finalize registration">
+    Submit your first name, last name, and password. Pass the same token from your email
+    in the `Authorization` header — it carries your verified email and institution.
+
+    ```bash
+    curl -X POST https://your-api-host/tecbooks/mxrep/register/student/finalize \
+      -H "Authorization: Bearer <token-from-email>" \
+      -H "Content-Type: application/json" \
+      -d '{
+        "firstNames": "Jane",
+        "lastNames": "Doe",
+        "password": "secure-password",
+        "department": "Engineering"
+      }'
+    ```
+
+    **Response**
+
+    ```json
+    {
+      "success": true,
+      "message": "Student account created successfully",
+      "data": {
+        "userId": "64a1f2c3e4b0a1234567890c",
+        "email": "jane.doe@university.edu",
+        "firstNames": "Jane",
+        "lastNames": "Doe"
+      }
+    }
+    ```
+
+    After finalization, log in at `POST /tecbooks/mxrep/auth/login` with your email and
+    password to obtain a session token.
+  </Step>
+</Steps>
+
+  </Tab>
+  <Tab title="Professor">
+
+Professors cannot self-register. They submit a request that an institution admin must
+approve. Once approved, the professor receives an account-setup email.
+
+<Steps>
+  <Step title="Submit a professor request">
+    Provide your email, institution, name, and department. The system notifies the
+    institution's admin(s) of the pending request.
+
+    ```bash
+    curl -X POST https://your-api-host/tecbooks/mxrep/register/professor/request \
+      -H "Content-Type: application/json" \
+      -d '{
+        "email": "prof.garcia@university.edu",
+        "institution": "64a1f2c3e4b0a1234567890b",
+        "firstNames": "Carlos",
+        "lastNames": "García",
+        "department": "Mathematics"
+      }'
+    ```
+
+    **Response**
+
+    ```json
+    {
+      "success": true,
+      "message": "Professor request created successfully. Institution admins have been notified.",
+      "data": {
+        "requestId": "64a1f2c3e4b0a1234567891a",
+        "status": "pending"
+      }
+    }
+    ```
+
+    The request status starts as `pending`. You do not need to take any further action
+    until the admin approves it.
+  </Step>
+
+  <Step title="Admin reviews the request">
+    An institution admin logs in and approves or declines the request. You will receive an
+    email when a decision is made.
+
+    <Info>
+      This step is performed by the institution admin, not by you. Once approved, the
+      platform sends you an account-setup email automatically.
+    </Info>
+  </Step>
+
+  <Step title="Complete account setup">
+    Follow the **Account setup** flow described in the Account Setup tab to set your
+    password and activate your professor account.
+  </Step>
+</Steps>
+
+<Warning>
+  The invite-based professor flow (`GET /register/professor/verify-invite-token` and
+  `POST /register/professor/finalize`) is not yet fully implemented. Contact your
+  institution admin if you have received an invite link.
+</Warning>
+
+  </Tab>
+  <Tab title="Institution">
+
+A new institution is registered by submitting a request on behalf of the institution.
+A super-admin reviews it and, on approval, creates the institution and at least one admin
+account. The designated admin then completes account setup to set their password.
+
+<Steps>
+  <Step title="Submit an institution request">
+    Provide institution details and the details of the primary admin or professor who will
+    manage the account.
+
+    ```bash
+    curl -X POST https://your-api-host/tecbooks/mxrep/register/institution/request \
+      -H "Content-Type: application/json" \
+      -d '{
+        "institution": {
+          "name": "Universidad del Norte",
+          "slug": "uninorte",
+          "domain": "uninorte.edu.co"
+        },
+        "city": "Barranquilla",
+        "country": "Colombia",
+        "contactEmail": "info@uninorte.edu.co",
+        "phoneNumber": "+573001234567",
+        "email": "admin@uninorte.edu.co",
+        "firstNames": "Luis",
+        "lastNames": "Martínez",
+        "role": "admin",
+        "department": "Academic Affairs"
+      }'
+    ```
+
+    **Response**
+
+    ```json
+    {
+      "success": true,
+      "message": "Institution request created successfully",
+      "data": {
+        "_id": "64a1f2c3e4b0a1234567892a",
+        "name": "Universidad del Norte",
+        "status": "pending"
+      }
+    }
+    ```
+
+    The `role` field for the primary contact must be either `"admin"` or `"professor"`.
+  </Step>
+
+  <Step title="Super-admin reviews the request">
+    A super-admin reviews all institution requests. If approved, the institution is created
+    in the system and the designated contact receives an account-setup email.
+
+    <Info>
+      Super-admin review happens outside the API. You will receive an email notification
+      when your request is approved or declined.
+    </Info>
+  </Step>
+
+  <Step title="Complete account setup">
+    Once approved, use the **Account setup** flow in the Account Setup tab to set your
+    password and activate your account.
+  </Step>
+</Steps>
+
+  </Tab>
+  <Tab title="Account setup">
+
+The account setup flow is shared by institution admins and professors after their requests
+are approved. You receive a time-limited token by email; use it to verify the link and
+then set your password.
+
+<Steps>
+  <Step title="Verify your account setup token">
+    Pass the token from the setup email to confirm it is valid and retrieve your account
+    details.
+
+    ```bash
+    curl https://your-api-host/tecbooks/mxrep/register/account/verify-token \
+      -H "Authorization: Bearer <token-from-email>"
+    ```
+
+    **Response**
+
+    ```json
+    {
+      "success": true,
+      "message": "Token is valid",
+      "data": {
+        "email": "admin@university.edu",
+        "userId": "64a1f2c3e4b0a1234567890d",
+        "role": "admin"
+      }
+    }
+    ```
+
+    Valid token types for this endpoint are `admin-account-setup` and
+    `professor-account-setup`. Any other token type returns a `403`.
+  </Step>
+
+  <Step title="Set your password">
+    Submit your new password using the same token. After this step, your account is active
+    and you can log in.
+
+    ```bash
+    curl -X POST https://your-api-host/tecbooks/mxrep/register/account/setup \
+      -H "Authorization: Bearer <token-from-email>" \
+      -H "Content-Type: application/json" \
+      -d '{
+        "password": "secure-new-password"
+      }'
+    ```
+
+    **Response**
+
+    ```json
+    {
+      "success": true,
+      "message": "Account setup completed successfully. You can now log in.",
+      "data": {
+        "userId": "64a1f2c3e4b0a1234567890d",
+        "email": "admin@university.edu",
+        "firstNames": "Luis",
+        "lastNames": "Martínez",
+        "role": "admin"
+      }
+    }
+    ```
+  </Step>
+</Steps>
+
+  </Tab>
+</Tabs>
+
+## Rate limiting
+
+All registration request endpoints are rate-limited at **20 requests per 5 minutes** per
+IP address. If you exceed this limit, the API returns a `429 Too Many Requests` response.
+
+```json
+{
+  "message": "Too many requests, please try again later."
+}
+```
+
+<Tip>
+  During development, if you repeatedly test the request endpoints and hit the rate limit,
+  wait 5 minutes for the window to reset before retrying.
+</Tip>

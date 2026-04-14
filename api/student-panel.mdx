@@ -1,0 +1,427 @@
+---
+title: 'Student panel — game access and simulation run management'
+description: 'Endpoints for students to view enrolled games and control simulation runs — create, activate, pause, and complete runs. Requires a student role JWT.'
+---
+
+The student panel gives students access to the active games they are enrolled in through a group, and lets them control the lifecycle of their team's simulation runs. All routes are mounted under `/tecbooks/mxrep/student-panel`. The student's identity and team memberships are resolved from the JWT — students only see games and runs relevant to them.
+
+<Note>
+  **Role required:** `student`
+
+  Every request must include a valid JWT in the `Authorization` header:
+
+  ```
+  Authorization: Bearer <token>
+  ```
+</Note>
+
+<Warning>
+  Requests made without a valid `student` JWT will receive a `403 Forbidden` response. Students cannot access games or runs belonging to other students' teams.
+</Warning>
+
+---
+
+## Games
+
+### GET /get-my-games
+
+Returns all active games that the authenticated student is enrolled in. A student is considered enrolled in a game when they belong to the group that the game is assigned to.
+
+<CodeGroup>
+
+```bash cURL
+curl --request GET \
+  --url https://api.example.com/tecbooks/mxrep/student-panel/get-my-games \
+  --header 'Authorization: Bearer <token>'
+```
+
+</CodeGroup>
+
+**Response**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="message" type="string">
+  Human-readable confirmation message.
+</ResponseField>
+
+<ResponseField name="data" type="object[]" required>
+  Array of game objects the student can participate in.
+
+  <Expandable title="Game properties">
+    <ResponseField name="_id" type="string">
+      MongoDB ObjectId of the game.
+    </ResponseField>
+    <ResponseField name="name" type="string">
+      Display name of the game.
+    </ResponseField>
+    <ResponseField name="code" type="string">
+      Unique join code for the game.
+    </ResponseField>
+    <ResponseField name="description" type="string">
+      Optional description of the game.
+    </ResponseField>
+    <ResponseField name="groupId" type="string">
+      ObjectId of the group through which the student is enrolled.
+    </ResponseField>
+    <ResponseField name="configurationId" type="string">
+      ObjectId of the GameConfiguration governing this game's simulation settings.
+    </ResponseField>
+    <ResponseField name="status" type="string">
+      Game status. Only `active` games are returned by this endpoint.
+    </ResponseField>
+    <ResponseField name="startDate" type="string">
+      ISO 8601 timestamp of when the game was activated.
+    </ResponseField>
+    <ResponseField name="createdAt" type="string">
+      ISO 8601 timestamp of when the game was created.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="count" type="number" required>
+  Total number of active games returned.
+</ResponseField>
+
+---
+
+### GET /get-game
+
+Returns the full game object plus information about the student's team in that game.
+
+**Query parameters**
+
+<ParamField query="gameId" type="string" required>
+  MongoDB ObjectId of the game to retrieve.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl --request GET \
+  --url 'https://api.example.com/tecbooks/mxrep/student-panel/get-game?gameId=64a1f2b3c4d5e6f7a8b9c0d6' \
+  --header 'Authorization: Bearer <token>'
+```
+
+</CodeGroup>
+
+**Response**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="message" type="string">
+  Human-readable confirmation message.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  The full game object, augmented with team information for the calling student.
+
+  <Expandable title="properties">
+    <ResponseField name="game" type="object">
+      The game record. See Game properties under [GET /get-my-games](#get-get-my-games) for field descriptions.
+    </ResponseField>
+    <ResponseField name="team" type="object">
+      The team the student belongs to within this game.
+
+      <Expandable title="Team properties">
+        <ResponseField name="_id" type="string">
+          MongoDB ObjectId of the team.
+        </ResponseField>
+        <ResponseField name="gameId" type="string">
+          ObjectId of the game this team is in.
+        </ResponseField>
+        <ResponseField name="name" type="string">
+          Display name of the team.
+        </ResponseField>
+        <ResponseField name="studentIds" type="string[]">
+          ObjectIds of all students on the team.
+        </ResponseField>
+        <ResponseField name="createdAt" type="string">
+          ISO 8601 timestamp of when the team was created.
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+---
+
+## Runs
+
+A run is a single simulation instance for a team within a game. Teams progress their run through four statuses: `not-started` → `in-progress` → `paused` → `completed`.
+
+### GET /get-runs
+
+Returns all runs for the calling student's team in a given game.
+
+**Query parameters**
+
+<ParamField query="gameId" type="string" required>
+  MongoDB ObjectId of the game.
+</ParamField>
+
+<ParamField query="teamId" type="string" required>
+  MongoDB ObjectId of the team.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl --request GET \
+  --url 'https://api.example.com/tecbooks/mxrep/student-panel/get-runs?gameId=64a1f2b3c4d5e6f7a8b9c0d6&teamId=64a1f2b3c4d5e6f7a8b9c0db' \
+  --header 'Authorization: Bearer <token>'
+```
+
+</CodeGroup>
+
+**Response**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object[]" required>
+  Array of run objects for the team.
+
+  <Expandable title="Run properties">
+    <ResponseField name="_id" type="string">
+      MongoDB ObjectId of the run.
+    </ResponseField>
+    <ResponseField name="teamId" type="string">
+      ObjectId of the team this run belongs to.
+    </ResponseField>
+    <ResponseField name="gameId" type="string">
+      ObjectId of the game this run is part of.
+    </ResponseField>
+    <ResponseField name="configurationId" type="string">
+      ObjectId of the GameConfiguration snapshot used for this run.
+    </ResponseField>
+    <ResponseField name="code" type="string">
+      Unique code for this run instance.
+    </ResponseField>
+    <ResponseField name="currentCapital" type="number">
+      Current available capital for the team in the simulation.
+    </ResponseField>
+    <ResponseField name="totalRevenue" type="number">
+      Cumulative revenue earned so far.
+    </ResponseField>
+    <ResponseField name="totalExpenses" type="number">
+      Cumulative expenses incurred so far.
+    </ResponseField>
+    <ResponseField name="currentMonth" type="number">
+      Current month in the simulation (minimum: 1).
+    </ResponseField>
+    <ResponseField name="currentDay" type="number">
+      Current day within the current simulation month (minimum: 1).
+    </ResponseField>
+    <ResponseField name="simulationSpeed" type="number">
+      Time multiplier for the simulation. Default `1`.
+    </ResponseField>
+    <ResponseField name="isPaused" type="boolean">
+      Whether the simulation clock is currently paused.
+    </ResponseField>
+    <ResponseField name="status" type="string">
+      Run lifecycle status. One of `not-started`, `in-progress`, `paused`, `completed`, or `abandoned`.
+    </ResponseField>
+    <ResponseField name="score" type="number">
+      Aggregate performance score for the team.
+    </ResponseField>
+    <ResponseField name="metrics" type="object">
+      Performance metrics for the run.
+
+      <Expandable title="Metrics properties">
+        <ResponseField name="totalUnitsProduced" type="number">
+          Total units produced across all product lines.
+        </ResponseField>
+        <ResponseField name="totalUnitsShipped" type="number">
+          Total units shipped to fulfill orders.
+        </ResponseField>
+        <ResponseField name="onTimeDeliveryRate" type="number">
+          Ratio of orders delivered on time (0–1).
+        </ResponseField>
+        <ResponseField name="defectRate" type="number">
+          Ratio of defective units produced (0–1).
+        </ResponseField>
+        <ResponseField name="utilizationRate" type="number">
+          Ratio of production capacity utilized (0–1).
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+    <ResponseField name="startedAt" type="string">
+      ISO 8601 timestamp of when the run was activated (optional).
+    </ResponseField>
+    <ResponseField name="endedAt" type="string">
+      ISO 8601 timestamp of when the run was completed (optional).
+    </ResponseField>
+    <ResponseField name="createdAt" type="string">
+      ISO 8601 timestamp of when the run was created.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="count" type="number" required>
+  Total number of runs returned.
+</ResponseField>
+
+---
+
+### POST /create-run
+
+Creates a new run instance for the student's team in the specified game. The run is initialized with the game's configuration and starts in `not-started` status.
+
+**Request body**
+
+<ParamField body="gameId" type="string" required>
+  ObjectId of the game to create a run for.
+</ParamField>
+
+<ParamField body="teamId" type="string" required>
+  ObjectId of the team creating the run.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url https://api.example.com/tecbooks/mxrep/student-panel/create-run \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "gameId": "64a1f2b3c4d5e6f7a8b9c0d6",
+    "teamId": "64a1f2b3c4d5e6f7a8b9c0db"
+  }'
+```
+
+</CodeGroup>
+
+**Response — 201 Created**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="message" type="string">
+  Human-readable confirmation that the run was created.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  The newly created run object with `status: "not-started"`. See Run properties under [GET /get-runs](#get-get-runs) for full field descriptions.
+</ResponseField>
+
+---
+
+### POST /activate-run
+
+Transitions a run from `not-started` or `paused` to `in-progress`, starting or resuming the simulation clock.
+
+**Request body**
+
+<ParamField body="runId" type="string" required>
+  ObjectId of the run to activate.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url https://api.example.com/tecbooks/mxrep/student-panel/activate-run \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{ "runId": "64a1f2b3c4d5e6f7a8b9c0dc" }'
+```
+
+</CodeGroup>
+
+**Response — 200 OK**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="message" type="string">
+  Human-readable confirmation that the run was activated.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  The updated run object with `status: "in-progress"` and `startedAt` set to the current timestamp.
+</ResponseField>
+
+---
+
+### POST /pause-run
+
+Pauses an in-progress run, halting the simulation clock without ending the run.
+
+**Request body**
+
+<ParamField body="runId" type="string" required>
+  ObjectId of the run to pause.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url https://api.example.com/tecbooks/mxrep/student-panel/pause-run \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{ "runId": "64a1f2b3c4d5e6f7a8b9c0dc" }'
+```
+
+</CodeGroup>
+
+**Response — 200 OK**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="message" type="string">
+  Human-readable confirmation that the run was paused.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  The updated run object with `status: "paused"`.
+</ResponseField>
+
+---
+
+### POST /complete-run
+
+Marks a run as completed. This is a terminal state; the run's final metrics and score are recorded and the simulation ends.
+
+**Request body**
+
+<ParamField body="runId" type="string" required>
+  ObjectId of the run to complete.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url https://api.example.com/tecbooks/mxrep/student-panel/complete-run \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{ "runId": "64a1f2b3c4d5e6f7a8b9c0dc" }'
+```
+
+</CodeGroup>
+
+**Response — 200 OK**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="message" type="string">
+  Human-readable confirmation that the run was completed.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  The finalized run object with `status: "completed"` and `endedAt` set to the current timestamp. Final `metrics` and `score` values reflect the team's overall simulation performance.
+</ResponseField>

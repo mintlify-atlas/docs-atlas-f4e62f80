@@ -1,0 +1,429 @@
+---
+title: 'Institution admin panel — professor and student management'
+description: 'Endpoints for institution admins to manage professors, students, and incoming professor registration requests. All routes require an admin role JWT.'
+---
+
+The admin panel gives institution administrators control over their institution's users and incoming professor registration requests. All routes are mounted under `/tecbooks/mxrep/admin-panel`. The institution context is derived from the JWT — admins only see data belonging to their own institution.
+
+<Note>
+  **Role required:** `admin`
+
+  Every request must include a valid JWT in the `Authorization` header:
+
+  ```
+  Authorization: Bearer <token>
+  ```
+</Note>
+
+<Warning>
+  Requests made without a valid `admin` JWT will receive a `403 Forbidden` response. Admins cannot access data from other institutions.
+</Warning>
+
+---
+
+## Professors
+
+### GET /get-institution-professors
+
+Returns all professors belonging to the authenticated admin's institution.
+
+<CodeGroup>
+
+```bash cURL
+curl --request GET \
+  --url https://api.example.com/tecbooks/mxrep/admin-panel/get-institution-professors \
+  --header 'Authorization: Bearer <token>'
+```
+
+</CodeGroup>
+
+**Response**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object[]" required>
+  Array of user objects for professors in the institution.
+
+  <Expandable title="User properties">
+    <ResponseField name="_id" type="string">
+      MongoDB ObjectId of the user.
+    </ResponseField>
+    <ResponseField name="firstNames" type="string">
+      User first name(s).
+    </ResponseField>
+    <ResponseField name="lastNames" type="string">
+      User last name(s).
+    </ResponseField>
+    <ResponseField name="email" type="string">
+      User email address.
+    </ResponseField>
+    <ResponseField name="department" type="string">
+      Department the professor belongs to (optional).
+    </ResponseField>
+    <ResponseField name="role" type="string">
+      Always `professor` for this endpoint.
+    </ResponseField>
+    <ResponseField name="needsToConfigurePass" type="boolean">
+      `true` if the user has not yet completed account setup.
+    </ResponseField>
+    <ResponseField name="createdAt" type="string">
+      ISO 8601 timestamp of when the user was created.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="count" type="number" required>
+  Total number of professors returned.
+</ResponseField>
+
+---
+
+### GET /get-professor
+
+Returns a single professor by ID.
+
+**Query parameters**
+
+<ParamField query="professorId" type="string" required>
+  The MongoDB ObjectId of the professor to retrieve.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl --request GET \
+  --url 'https://api.example.com/tecbooks/mxrep/admin-panel/get-professor?professorId=64a1f2b3c4d5e6f7a8b9c0d3' \
+  --header 'Authorization: Bearer <token>'
+```
+
+</CodeGroup>
+
+**Response**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  The matching user object. See the User properties under [GET /get-institution-professors](#get-get-institution-professors) for field descriptions.
+</ResponseField>
+
+---
+
+### POST /invite-professor
+
+Creates a professor user account for the admin's institution and sends an account-setup email. The newly created user will have `needsToConfigurePass: true` until they complete setup.
+
+**Request body**
+
+<ParamField body="firstNames" type="string" required>
+  First name(s) of the professor to invite.
+</ParamField>
+
+<ParamField body="lastNames" type="string" required>
+  Last name(s) of the professor to invite.
+</ParamField>
+
+<ParamField body="email" type="string" required>
+  Email address of the professor. A setup link will be sent to this address.
+</ParamField>
+
+<ParamField body="department" type="string">
+  Department the professor belongs to.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url https://api.example.com/tecbooks/mxrep/admin-panel/invite-professor \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "firstNames": "Ana",
+    "lastNames": "García",
+    "email": "ana.garcia@university.edu",
+    "department": "Engineering"
+  }'
+```
+
+</CodeGroup>
+
+**Response — 201 Created**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="message" type="string">
+  Human-readable confirmation that the invitation was sent.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  <Expandable title="properties">
+    <ResponseField name="user" type="object">
+      The newly created professor user.
+
+      <Expandable title="user properties">
+        <ResponseField name="id" type="string">
+          MongoDB ObjectId of the user.
+        </ResponseField>
+        <ResponseField name="email" type="string">
+          User email address.
+        </ResponseField>
+        <ResponseField name="firstNames" type="string">
+          User first name(s).
+        </ResponseField>
+        <ResponseField name="lastNames" type="string">
+          User last name(s).
+        </ResponseField>
+        <ResponseField name="role" type="string">
+          Always `professor`.
+        </ResponseField>
+        <ResponseField name="needsToConfigurePass" type="boolean">
+          Always `true` for a newly invited professor.
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+---
+
+## Students
+
+### GET /get-institution-students
+
+Returns all students belonging to the authenticated admin's institution.
+
+<CodeGroup>
+
+```bash cURL
+curl --request GET \
+  --url https://api.example.com/tecbooks/mxrep/admin-panel/get-institution-students \
+  --header 'Authorization: Bearer <token>'
+```
+
+</CodeGroup>
+
+**Response**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object[]" required>
+  Array of user objects for students in the institution. Fields are identical to the User properties described under [GET /get-institution-professors](#get-get-institution-professors), with `role` always set to `student`.
+</ResponseField>
+
+<ResponseField name="count" type="number" required>
+  Total number of students returned.
+</ResponseField>
+
+---
+
+### GET /get-student
+
+Returns a single student by ID.
+
+**Query parameters**
+
+<ParamField query="studentId" type="string" required>
+  The MongoDB ObjectId of the student to retrieve.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl --request GET \
+  --url 'https://api.example.com/tecbooks/mxrep/admin-panel/get-student?studentId=64a1f2b3c4d5e6f7a8b9c0d4' \
+  --header 'Authorization: Bearer <token>'
+```
+
+</CodeGroup>
+
+**Response**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  The matching student user object.
+</ResponseField>
+
+---
+
+## Inbox
+
+The admin inbox holds professor registration requests submitted by prospective professors at the admin's institution.
+
+### GET /get-inbox
+
+Returns all pending professor registration requests for the admin's institution.
+
+<CodeGroup>
+
+```bash cURL
+curl --request GET \
+  --url https://api.example.com/tecbooks/mxrep/admin-panel/get-inbox \
+  --header 'Authorization: Bearer <token>'
+```
+
+</CodeGroup>
+
+**Response**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object[]" required>
+  Array of professor request objects.
+
+  <Expandable title="ProfessorRequest properties">
+    <ResponseField name="_id" type="string">
+      MongoDB ObjectId of the request.
+    </ResponseField>
+    <ResponseField name="institutionId" type="string">
+      ObjectId of the institution the request is associated with.
+    </ResponseField>
+    <ResponseField name="email" type="string">
+      Applicant email address.
+    </ResponseField>
+    <ResponseField name="firstNames" type="string">
+      Applicant first name(s).
+    </ResponseField>
+    <ResponseField name="lastNames" type="string">
+      Applicant last name(s).
+    </ResponseField>
+    <ResponseField name="department" type="string">
+      Applicant's department.
+    </ResponseField>
+    <ResponseField name="status" type="string">
+      Request status. One of `pending`, `approved`, or `rejected`.
+    </ResponseField>
+    <ResponseField name="createdAt" type="string">
+      ISO 8601 timestamp of when the request was submitted.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+---
+
+### GET /get-professor-request
+
+Returns a single professor registration request.
+
+**Query parameters**
+
+<ParamField query="requestId" type="string" required>
+  The MongoDB ObjectId of the professor request to retrieve.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl --request GET \
+  --url 'https://api.example.com/tecbooks/mxrep/admin-panel/get-professor-request?requestId=64a1f2b3c4d5e6f7a8b9c0d5' \
+  --header 'Authorization: Bearer <token>'
+```
+
+</CodeGroup>
+
+**Response**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  The matching ProfessorRequest object. See ProfessorRequest properties under [GET /get-inbox](#get-get-inbox) for field descriptions.
+</ResponseField>
+
+---
+
+### POST /approve-professor
+
+Approves a professor registration request. On approval the system:
+
+1. Updates the request status to `approved`.
+2. Creates a professor user account in the admin's institution.
+3. Generates a 2-day account-setup JWT.
+4. Sends an account-setup email to the new professor.
+
+**Request body**
+
+<ParamField body="requestId" type="string" required>
+  The MongoDB ObjectId of the professor request to approve.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url https://api.example.com/tecbooks/mxrep/admin-panel/approve-professor \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{ "requestId": "64a1f2b3c4d5e6f7a8b9c0d5" }'
+```
+
+</CodeGroup>
+
+**Response — 201 Created**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="message" type="string">
+  Human-readable confirmation message.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  <Expandable title="properties">
+    <ResponseField name="user" type="object">
+      The newly created professor user. Fields match the user object described under [POST /invite-professor](#post-invite-professor).
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+---
+
+### POST /decline-professor
+
+Declines a professor registration request and updates its status to `rejected`.
+
+**Request body**
+
+<ParamField body="requestId" type="string" required>
+  The MongoDB ObjectId of the professor request to decline.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url https://api.example.com/tecbooks/mxrep/admin-panel/decline-professor \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{ "requestId": "64a1f2b3c4d5e6f7a8b9c0d5" }'
+```
+
+</CodeGroup>
+
+**Response — 200 OK**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="message" type="string">
+  Human-readable confirmation message.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  The updated ProfessorRequest object with `status` set to `rejected`.
+</ResponseField>

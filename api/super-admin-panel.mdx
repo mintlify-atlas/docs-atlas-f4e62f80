@@ -1,0 +1,333 @@
+---
+title: 'Super-admin panel — institution management endpoints'
+description: 'Endpoints for the super-admin role to manage institutions and process institution registration requests. All routes require a super-admin JWT.'
+---
+
+The super-admin panel exposes endpoints for managing institutions across the platform and processing incoming institution registration requests. All routes are mounted under `/tecbooks/mxrep/super-admin-panel` and are protected by JWT verification and role-based access control.
+
+<Note>
+  **Role required:** `super-admin`
+
+  Every request must include a valid JWT in the `Authorization` header:
+
+  ```
+  Authorization: Bearer <token>
+  ```
+</Note>
+
+<Warning>
+  Requests made without a valid `super-admin` JWT will receive a `403 Forbidden` response.
+</Warning>
+
+---
+
+## Institutions
+
+### GET /get-all-institutions
+
+Returns a list of every institution registered in the system.
+
+<CodeGroup>
+
+```bash cURL
+curl --request GET \
+  --url https://api.example.com/tecbooks/mxrep/super-admin-panel/get-all-institutions \
+  --header 'Authorization: Bearer <token>'
+```
+
+</CodeGroup>
+
+**Response**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object[]" required>
+  Array of institution objects.
+
+  <Expandable title="Institution properties">
+    <ResponseField name="_id" type="string">
+      MongoDB ObjectId of the institution.
+    </ResponseField>
+    <ResponseField name="name" type="string">
+      Display name of the institution.
+    </ResponseField>
+    <ResponseField name="slug" type="string">
+      URL-safe identifier for the institution.
+    </ResponseField>
+    <ResponseField name="domain" type="string">
+      Email domain associated with the institution (e.g., `university.edu`).
+    </ResponseField>
+    <ResponseField name="country" type="string">
+      Country where the institution is located.
+    </ResponseField>
+    <ResponseField name="city" type="string">
+      City where the institution is located.
+    </ResponseField>
+    <ResponseField name="email" type="string">
+      Primary contact email for the institution.
+    </ResponseField>
+    <ResponseField name="phoneNumber" type="number">
+      Contact phone number.
+    </ResponseField>
+    <ResponseField name="status" type="string">
+      Current status of the institution. One of `active` or `disactive`.
+    </ResponseField>
+    <ResponseField name="createdAt" type="string">
+      ISO 8601 timestamp of when the institution was created.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+---
+
+### GET /get-institution-by-id
+
+Returns a single institution identified by its `institutionId` query parameter.
+
+**Query parameters**
+
+<ParamField query="institutionId" type="string" required>
+  The MongoDB ObjectId of the institution to retrieve.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl --request GET \
+  --url 'https://api.example.com/tecbooks/mxrep/super-admin-panel/get-institution-by-id?institutionId=64a1f2b3c4d5e6f7a8b9c0d1' \
+  --header 'Authorization: Bearer <token>'
+```
+
+</CodeGroup>
+
+**Response**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  The matching institution object. See the Institution properties under [GET /get-all-institutions](#get-get-all-institutions) for field descriptions.
+</ResponseField>
+
+---
+
+## Inbox
+
+The inbox holds institution registration requests submitted by prospective admins. Super-admins review and act on these requests here.
+
+### GET /get-inbox
+
+Returns all pending institution registration requests.
+
+<CodeGroup>
+
+```bash cURL
+curl --request GET \
+  --url https://api.example.com/tecbooks/mxrep/super-admin-panel/get-inbox \
+  --header 'Authorization: Bearer <token>'
+```
+
+</CodeGroup>
+
+**Response**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object[]" required>
+  Array of institution request objects.
+
+  <Expandable title="InstitutionRequest properties">
+    <ResponseField name="_id" type="string">
+      MongoDB ObjectId of the request.
+    </ResponseField>
+    <ResponseField name="name" type="string">
+      Proposed institution name.
+    </ResponseField>
+    <ResponseField name="slug" type="string">
+      Proposed URL-safe identifier.
+    </ResponseField>
+    <ResponseField name="domain" type="string">
+      Proposed email domain for the institution.
+    </ResponseField>
+    <ResponseField name="country" type="string">
+      Country of the institution.
+    </ResponseField>
+    <ResponseField name="city" type="string">
+      City of the institution.
+    </ResponseField>
+    <ResponseField name="contactEmail" type="string">
+      Institution-level contact email address.
+    </ResponseField>
+    <ResponseField name="phoneNumber" type="string">
+      Institution phone number.
+    </ResponseField>
+    <ResponseField name="email" type="string">
+      Email address of the applicant who will become the first admin.
+    </ResponseField>
+    <ResponseField name="firstNames" type="string">
+      First name(s) of the applicant.
+    </ResponseField>
+    <ResponseField name="lastNames" type="string">
+      Last name(s) of the applicant.
+    </ResponseField>
+    <ResponseField name="role" type="string">
+      Role to assign to the first user. One of `admin` or `professor`.
+    </ResponseField>
+    <ResponseField name="department" type="string">
+      Department of the applicant (optional).
+    </ResponseField>
+    <ResponseField name="status" type="string">
+      Request status. One of `pending`, `approved`, or `declined`.
+    </ResponseField>
+    <ResponseField name="createdAt" type="string">
+      ISO 8601 timestamp of when the request was submitted.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+---
+
+### GET /get-institution-request
+
+Returns a single institution registration request.
+
+**Query parameters**
+
+<ParamField query="requestId" type="string" required>
+  The MongoDB ObjectId of the institution request to retrieve.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl --request GET \
+  --url 'https://api.example.com/tecbooks/mxrep/super-admin-panel/get-institution-request?requestId=64a1f2b3c4d5e6f7a8b9c0d2' \
+  --header 'Authorization: Bearer <token>'
+```
+
+</CodeGroup>
+
+**Response**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  The matching InstitutionRequest object. See the InstitutionRequest properties under [GET /get-inbox](#get-get-inbox) for field descriptions.
+</ResponseField>
+
+---
+
+### POST /approve-institution-request
+
+Approves an institution registration request. On approval the system:
+
+1. Updates the request status to `approved`.
+2. Creates the institution record in the database.
+3. Creates the first admin user for the institution.
+4. Generates a 2-day account-setup JWT.
+5. Sends an account-setup email to the new admin.
+
+**Request body**
+
+<ParamField body="requestId" type="string" required>
+  The MongoDB ObjectId of the institution request to approve.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url https://api.example.com/tecbooks/mxrep/super-admin-panel/approve-institution-request \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{ "requestId": "64a1f2b3c4d5e6f7a8b9c0d2" }'
+```
+
+</CodeGroup>
+
+**Response — 201 Created**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="message" type="string">
+  Human-readable confirmation message.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  <Expandable title="properties">
+    <ResponseField name="institution" type="object">
+      The newly created institution record.
+    </ResponseField>
+    <ResponseField name="user" type="object">
+      The newly created admin user.
+
+      <Expandable title="user properties">
+        <ResponseField name="id" type="string">
+          MongoDB ObjectId of the user.
+        </ResponseField>
+        <ResponseField name="email" type="string">
+          User email address.
+        </ResponseField>
+        <ResponseField name="firstNames" type="string">
+          User first name(s).
+        </ResponseField>
+        <ResponseField name="lastNames" type="string">
+          User last name(s).
+        </ResponseField>
+        <ResponseField name="role" type="string">
+          Assigned role (`admin` or `professor`).
+        </ResponseField>
+        <ResponseField name="needsToConfigurePass" type="boolean">
+          `true` until the user completes account setup and sets a password.
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+---
+
+### POST /decline-institution-request
+
+Declines an institution registration request and updates its status to `declined`.
+
+**Request body**
+
+<ParamField body="requestId" type="string" required>
+  The MongoDB ObjectId of the institution request to decline.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url https://api.example.com/tecbooks/mxrep/super-admin-panel/decline-institution-request \
+  --header 'Authorization: Bearer <token>' \
+  --header 'Content-Type: application/json' \
+  --data '{ "requestId": "64a1f2b3c4d5e6f7a8b9c0d2" }'
+```
+
+</CodeGroup>
+
+**Response — 200 OK**
+
+<ResponseField name="success" type="boolean" required>
+  `true` on a successful response.
+</ResponseField>
+
+<ResponseField name="message" type="string">
+  Human-readable confirmation message.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  The updated InstitutionRequest object with `status` set to `declined`.
+</ResponseField>

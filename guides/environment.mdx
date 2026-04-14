@@ -1,0 +1,105 @@
+---
+title: 'MxRep Backend environment variable configuration guide'
+description: 'A guide to setting up the required environment variables including database, JWT, and email configuration for the MxRep Backend service.'
+---
+
+Before you can run MxRep Backend, you need to create a `.env` file at the project root with values for authentication, database access, and email delivery. The application reads these variables at startup and will exit immediately if the required ones are missing.
+
+<Warning>
+Never commit your `.env` file to version control. The `.gitignore` in this project already excludes it, but double-check before pushing any changes. Leaked credentials—especially `JWT_SECRET` and `MONGO_PASSWORD`—can allow attackers to forge authentication tokens or drop your database.
+</Warning>
+
+## Complete `.env` example
+
+Copy this template into a new file named `.env` at the project root, then replace each placeholder with a real value.
+
+```bash .env
+# JWT secret for service
+JWT_SECRET="your-secure-random-secret"
+
+# Mongo credentials
+MONGO_USER="your-mongo-username"
+MONGO_PASSWORD="your-mongo-password"
+
+# Gmail credentials and email config
+GmailUser="your-gmail@gmail.com"
+GmailPassword="your-app-password"
+GmailName='"TecBooks <your-gmail@gmail.com>"'
+
+# Salt rounds for password hashing
+SALT_ROUNDS=10
+```
+
+## Variable reference
+
+### Authentication
+
+<ParamField path="JWT_SECRET" type="string" required>
+  The secret key used to sign and verify JSON Web Tokens. Every authenticated request is validated against this value, so it must be long, random, and kept private.
+
+  Generate a cryptographically secure value with:
+
+  ```bash
+  openssl rand -base64 32
+  ```
+
+  Never reuse secrets across environments. Use a different value for development, staging, and production.
+</ParamField>
+
+### Database
+
+The application connects to MongoDB Atlas using the URI pattern below, constructed from your credentials in `src/utils/db/db.js`:
+
+```
+mongodb+srv://<MONGO_USER>:<MONGO_PASSWORD>@mxrep-testing.4hemv2z.mongodb.net/?appName=MxRep-Testing
+```
+
+<ParamField path="MONGO_USER" type="string" required>
+  The username for your MongoDB Atlas database user. Create or find this under **Database Access** in the Atlas console. The user must have at minimum read and write access to the target database.
+</ParamField>
+
+<ParamField path="MONGO_PASSWORD" type="string" required>
+  The password for the MongoDB Atlas database user identified by `MONGO_USER`. Avoid special characters that require URL encoding (such as `@`, `/`, or `:`), or percent-encode them before placing them in the URI.
+</ParamField>
+
+<Note>
+Both `MONGO_USER` and `MONGO_PASSWORD` are injected directly into the connection URI. If the application cannot find either variable at startup it will throw an error and exit with code 1.
+</Note>
+
+### Email
+
+MxRep Backend uses [Nodemailer](https://nodemailer.com/) to send transactional email through Gmail SMTP. All three variables below are required for email delivery to work.
+
+<ParamField path="GmailUser" type="string" required>
+  The Gmail address used as the SMTP sender, for example `notifications@gmail.com`. This address must have an app password configured (see tip below) and access to send mail through Gmail's SMTP server.
+</ParamField>
+
+<ParamField path="GmailPassword" type="string" required>
+  The password for the Gmail account specified in `GmailUser`. Because Google no longer allows raw account passwords for SMTP in accounts with 2-Step Verification enabled, you should use a 16-character app password here instead.
+</ParamField>
+
+<ParamField path="GmailName" type="string" required>
+  The display name shown in the "From" header of outgoing emails, formatted as an RFC 5322 name-address: `"Display Name <address@gmail.com>"`. Note that this value must include the outer double quotes as part of the string, so wrap the whole value in single quotes in your `.env`:
+
+  ```bash
+  GmailName='"TecBooks <your-email@gmail.com>"'
+  ```
+</ParamField>
+
+<Tip>
+Use a Gmail **app password** instead of your account password. Go to your Google account → Security → 2-Step Verification → App passwords, then generate a password for "Mail" on your device. App passwords bypass 2-Step Verification for SMTP without exposing your main account password.
+</Tip>
+
+### Password hashing
+
+<ParamField path="SALT_ROUNDS" type="number" default="10">
+  The bcrypt cost factor, also called the work factor. This integer controls how computationally expensive each hash operation is. The default is `10`, which is a reasonable balance between security and performance on modern hardware.
+
+  | Value | Approximate time per hash | Recommendation |
+  |-------|--------------------------|----------------|
+  | 10    | ~100 ms                  | Development and most production deployments |
+  | 12    | ~400 ms                  | High-security environments with few concurrent logins |
+  | 14    | ~1.5 s                   | Maximum practical value; may affect performance under load |
+
+  Each increment of 1 doubles the hashing time. Higher values protect better against brute-force attacks but slow down every login and registration request. Values below `10` are not recommended for production.
+</ParamField>

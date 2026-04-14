@@ -1,0 +1,237 @@
+---
+title: "MxRep Backend architecture and module structure guide"
+description: "How MxRep Backend uses hexagonal architecture with two modules and five layers — routes, controllers, use-cases, services, and repositories."
+---
+
+MxRep Backend is organized around a hexagonal (ports and adapters) architecture. Each concern lives in a dedicated layer — routes accept HTTP traffic, controllers translate it into application intent, use-cases orchestrate business logic, services encapsulate reusable domain operations, and repositories handle all database access via Mongoose. This separation keeps every file single-purpose and makes the codebase straightforward to extend or test layer by layer.
+
+## Top-level structure
+
+The `src/` directory contains two feature modules and a shared kernel:
+
+```text
+MxRep-Backend/
+├── server.js                  # Express app bootstrap and route mounting
+├── package.json
+├── .env.example
+└── src/
+    ├── modules/
+    │   ├── roblox/            # Roblox simulator data ingestion
+    │   └── tecbooks/          # Educational platform (auth, panels, email)
+    ├── shared/                # Models, seeds, and shared services
+    └── utils/                 # Database connection, error classes, scripts
+```
+
+<CardGroup cols={2}>
+  <Card title="roblox" icon="gamepad" href="/api/roblox">
+    Receives production-line simulation data from the Roblox game client. A single controller calculates financial indicators — capacity, cycle time, depreciation, BOM, and expenses — from the incoming data.
+  </Card>
+  <Card title="tecbooks" icon="graduation-cap" href="/api/auth">
+    Powers the full educational platform: user authentication, institution and professor registration, and four role-scoped panels (super-admin, admin, professor, student) with JWT and RBAC middleware protecting every route.
+  </Card>
+</CardGroup>
+
+## The hexagonal layers
+
+Each module follows the same five-layer hierarchy. A request flows top-to-bottom; responses travel back up.
+
+```text
+routes → controllers → use-cases → services → repositories (shared models)
+```
+
+| Layer | Directory | Responsibility |
+| --- | --- | --- |
+| Routes | `routes/` | Express router definitions and middleware attachment |
+| Controllers | `controllers/` | Parse `req`, call use-cases, send `res` |
+| Use-cases | `use-cases/` | Orchestrate domain logic across one or more services |
+| Services | `services/` | Reusable domain operations (auth, email, JWT, model queries) |
+| Repositories | `src/shared/models/` | Mongoose schemas — the only layer that touches MongoDB |
+
+### Routes
+
+Route files define URL paths and attach middleware before delegating to a controller method. The `tecbooks` index router mounts sub-routers under `/tecbooks/mxrep`:
+
+```javascript
+// src/modules/tecbooks/routes/index.routes.js
+router.use("/mxrep/auth", authRoutes)
+router.use("/mxrep/register", registerRoutes)
+router.use("/mxrep/super-admin-panel", superAdminPanelRoutes)
+router.use("/mxrep/admin-panel", adminPanelRoutes)
+router.use("/mxrep/professor-panel", professorPanelRoutes)
+router.use("/mxrep/student-panel", studentPanelRoutes)
+```
+
+Protected routes attach the `verifyJWT` middleware and, where role-scoping is needed, the `rbac` middleware before the controller handler.
+
+### Controllers
+
+Controllers are thin HTTP adapters. They read from `req.body`, `req.params`, and `req.user`, hand off to a use-case function, and write the result to `res`. They contain no business logic.
+
+```text
+src/modules/tecbooks/controllers/
+├── auth.controller.js
+├── register.controller.js
+├── super-admin-panel.controller.js
+├── admin-panel.controller.js
+├── professor-panel.controller.js
+└── student-panel.controller.js
+```
+
+### Use-cases
+
+Use-case files orchestrate a complete business operation. A single use-case typically calls multiple services — for example, looking up a user record, validating a password via the auth service, then signing a token via the JWT service.
+
+```text
+src/modules/tecbooks/use-cases/
+├── auth.use-cases.js
+├── register.use-cases.js
+├── super-admin-panel.use-cases.js
+├── admin-panel.use-cases.js
+├── professor-panel.use-cases.js
+└── student-panel.use-cases.js
+```
+
+### Services
+
+Services contain reusable domain logic that use-cases can compose. The `tecbooks` module groups services into sub-directories by concern:
+
+```text
+src/modules/tecbooks/services/
+├── auth.service.js                   # Password hashing and credential verification
+├── register.service.js               # Registration flow helpers
+├── jwt/
+│   └── jwt.js                        # Token signing and decoding
+├── emails/
+│   ├── email.service.js              # Nodemailer transport wrapper
+│   ├── email.service.mock.js         # Drop-in mock for development/testing
+│   ├── email.factory.js              # Selects real or mock service by environment
+│   ├── institution.service.js        # Institution-specific email helpers
+│   └── templates/                    # HTML email templates per flow
+│       ├── accountSetup.template.js
+│       ├── professorRequestNotification.template.js
+│       └── studentVerification.template.js
+└── models/                           # Thin query wrappers around shared Mongoose models
+    ├── user.service.js
+    ├── class.service.js
+    ├── game.service.js
+    ├── game-configuration.service.js
+    ├── group.service.js
+    ├── team.service.js
+    ├── run.service.js
+    ├── template.service.js
+    ├── institutionRequest.service.js
+    ├── professorRequest.service.js
+    ├── orders-config.service.js
+    └── premises-config.service.js
+```
+
+The `roblox` module's services handle the financial calculations derived from simulator payloads:
+
+```text
+src/modules/roblox/services/
+├── capacityOcupated.service.js
+├── getCycleTime.service.js
+├── getDepreciation.service.js
+├── getInvestment.service.js
+└── wareHouseOrder.service.js
+```
+
+### Middleware
+
+The `tecbooks` module includes three middleware files that attach to routes before controllers execute:
+
+| File | Purpose |
+| --- | --- |
+| `token-verification.middleware.js` | Verifies the `Authorization: Bearer <token>` header and attaches `req.user` |
+| `rbac.middleware.js` | Checks `req.user.role` against the allowed roles for a given route |
+| `rate-limiter.middleware.js` | Applies `express-rate-limit` to sensitive endpoints |
+
+## The shared directory
+
+`src/shared/` holds everything that both modules (and utilities) reference — primarily Mongoose models and a code-generation service.
+
+### Models
+
+All MongoDB schemas live here. They are grouped by domain:
+
+```text
+src/shared/models/
+├── actors/
+│   ├── user.model.js              # All user roles (student, professor, admin, super-admin)
+│   └── institution.model.js
+├── groups/
+│   ├── class.model.js
+│   ├── group.model.js
+│   └── team.model.js
+├── requests/
+│   ├── institutionRequest.model.js
+│   └── professorRequest.model.js
+├── games/
+│   ├── game.model.js
+│   ├── game-configuration.model.js
+│   ├── line.model.js
+│   ├── run.model.js
+│   ├── config/
+│   │   ├── orders-config.model.js
+│   │   └── premises-config.model.js
+│   ├── templates/                 # Game template entities (BOM, assets, employees, etc.)
+│   │   ├── asset.model.js
+│   │   ├── bom.model.js
+│   │   ├── employee.model.js
+│   │   ├── expense.model.js
+│   │   ├── job.model.js
+│   │   ├── material.model.js
+│   │   ├── process.model.js
+│   │   └── skill.model.js
+│   └── runtime/                   # Live simulation state per run
+│       ├── hired-employee.model.js
+│       ├── inventory-item.model.js
+│       ├── order.model.js
+│       ├── process-station.model.js
+│       ├── production-batch.model.js
+│       ├── purchased-asset.model.js
+│       ├── recurring-expense.model.js
+│       └── transaction.model.js
+└── productionLineTemplate.model.js
+```
+
+<Note>
+  The `runtime/` sub-directory holds models that are written to during an active simulation run — orders, transactions, inventory changes, and so on. The `templates/` sub-directory holds the static configuration a professor defines before the game starts.
+</Note>
+
+### Seeds and shared services
+
+```text
+src/shared/
+├── seeds/
+│   ├── run-seeds.js               # Entry point: `npm run seed`
+│   └── system-templates.seed.js   # Seeds default game template data
+└── services/
+    └── codes/
+        └── code-service.js        # Generates join/invite codes for groups and classes
+```
+
+Run `npm run seed` to populate the database with the default system templates required before any game can be configured.
+
+## Database connection
+
+`src/utils/db/db.js` constructs the MongoDB Atlas URI from `MONGO_USER` and `MONGO_PASSWORD` environment variables and calls `mongoose.connect()` at server startup. If either variable is missing, the process exits before binding to a port.
+
+```javascript
+// src/utils/db/db.js
+const mongo_uri =
+  `mongodb+srv://${user}:${password}@mxrep-testing.4hemv2z.mongodb.net/?appName=MxRep-Testing`
+```
+
+## Server bootstrap
+
+`server.js` wires everything together: it applies global middleware (CORS, cookie-parser, body-parser), mounts the two module routers, and starts the HTTP server on port `3000`.
+
+```text
+/roblox     → src/modules/roblox/routes/index.routes.js
+/tecbooks   → src/modules/tecbooks/routes/index.routes.js
+```
+
+<Tip>
+  When adding a new feature, follow the existing layer boundaries. Add a Mongoose model to `src/shared/models/`, a service in the appropriate `services/` directory, a use-case in `use-cases/`, a controller method in `controllers/`, and finally a route in `routes/`. This keeps each file focused and the overall structure consistent.
+</Tip>

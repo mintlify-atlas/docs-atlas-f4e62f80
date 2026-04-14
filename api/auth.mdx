@@ -1,0 +1,179 @@
+---
+title: "Authentication endpoints — login and password reset"
+description: "POST /tecbooks/mxrep/auth/login authenticates a user and returns a JWT. GET /tecbooks/mxrep/auth/forgot-password initiates password reset."
+---
+
+These endpoints are the entry point to MxRep. They require no prior authentication — use them to obtain the JWT you will pass as a `Bearer` token on protected routes, or to trigger a password-reset email when a user cannot sign in.
+
+---
+
+## POST /tecbooks/mxrep/auth/login
+
+Validates the user's email and password, then returns a short-lived JWT (15 minutes) together with a user object that includes the linked institution. Pass the token in the `Authorization` header as `Bearer <token>` on subsequent requests.
+
+<Info>
+  The JWT expires after **15 minutes**. Your client must request a new token before or immediately after expiry to maintain a session.
+</Info>
+
+### Request body
+
+<ParamField body="email" type="string" required>
+  The user's registered email address.
+</ParamField>
+
+<ParamField body="password" type="string" required>
+  The user's plain-text password. Transmitted over HTTPS and never stored.
+</ParamField>
+
+### Response fields
+
+<ResponseField name="success" type="boolean" required>
+  `true` when authentication succeeds.
+</ResponseField>
+
+<ResponseField name="message" type="string" required>
+  Human-readable status message, e.g. `"Login successful"`.
+</ResponseField>
+
+<ResponseField name="token" type="string" required>
+  Signed JWT valid for 15 minutes. Use as `Authorization: Bearer <token>`.
+</ResponseField>
+
+<ResponseField name="user" type="object" required>
+  <Expandable title="properties">
+    <ResponseField name="_id" type="string">
+      MongoDB ObjectId of the user.
+    </ResponseField>
+    <ResponseField name="email" type="string">
+      User's email address.
+    </ResponseField>
+    <ResponseField name="firstNames" type="string">
+      User's given name(s).
+    </ResponseField>
+    <ResponseField name="lastNames" type="string">
+      User's family name(s).
+    </ResponseField>
+    <ResponseField name="role" type="string">
+      One of `super-admin`, `admin`, `professor`, or `student`.
+    </ResponseField>
+    <ResponseField name="isAdmin" type="boolean">
+      `true` when the user holds an admin role.
+    </ResponseField>
+    <ResponseField name="needsToConfigurePass" type="boolean">
+      `true` when the user must set a password before full access is granted.
+    </ResponseField>
+    <ResponseField name="institution" type="object">
+      Present when the user belongs to an institution; `null` otherwise.
+      <Expandable title="properties">
+        <ResponseField name="name" type="string">
+          Full institution name.
+        </ResponseField>
+        <ResponseField name="slug" type="string">
+          URL-safe institution identifier.
+        </ResponseField>
+        <ResponseField name="city" type="string">
+          City where the institution is located.
+        </ResponseField>
+        <ResponseField name="country" type="string">
+          Country where the institution is located.
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Example
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url https://api.example.com/tecbooks/mxrep/auth/login \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "email": "ana.garcia@universidad.edu.mx",
+    "password": "s3cur3P@ssword"
+  }'
+```
+
+```json 200 OK
+{
+  "success": true,
+  "message": "Login successful",
+  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "user": {
+    "_id": "664f1a2b3c4d5e6f7a8b9c0d",
+    "email": "ana.garcia@universidad.edu.mx",
+    "firstNames": "Ana",
+    "lastNames": "García",
+    "role": "student",
+    "isAdmin": false,
+    "needsToConfigurePass": false,
+    "institution": {
+      "name": "Universidad Nacional",
+      "slug": "universidad-nacional",
+      "city": "Mexico City",
+      "country": "Mexico"
+    }
+  }
+}
+```
+
+</CodeGroup>
+
+### Error responses
+
+| Status | Condition |
+|--------|-----------|
+| `400`  | `email` or `password` missing from the request body. |
+| `401`  | Credentials are invalid or the account does not exist. |
+
+---
+
+## GET /tecbooks/mxrep/auth/forgot-password
+
+Initiates a password-reset flow by sending a reset email to the address supplied in the query string. No session or token is required to call this endpoint.
+
+<Warning>
+  The forgot-password endpoint is not yet fully implemented. It currently returns a `400` response in all cases. The documentation below reflects the intended behaviour once the endpoint is complete.
+</Warning>
+
+### Query parameters
+
+<ParamField query="email" type="string" required>
+  The email address associated with the account that needs a password reset.
+</ParamField>
+
+### Response fields
+
+<ResponseField name="success" type="boolean" required>
+  `true` when the reset email was dispatched successfully.
+</ResponseField>
+
+<ResponseField name="message" type="string" required>
+  Human-readable confirmation, e.g. `"Password reset email sent"`.
+</ResponseField>
+
+### Example
+
+<CodeGroup>
+
+```bash cURL
+curl --request GET \
+  --url 'https://api.example.com/tecbooks/mxrep/auth/forgot-password?email=ana.garcia%40universidad.edu.mx'
+```
+
+```json 200 OK
+{
+  "success": true,
+  "message": "Password reset email sent"
+}
+```
+
+</CodeGroup>
+
+### Error responses
+
+| Status | Condition |
+|--------|-----------|
+| `400`  | The endpoint is not yet fully implemented and returns `400` in all cases. |

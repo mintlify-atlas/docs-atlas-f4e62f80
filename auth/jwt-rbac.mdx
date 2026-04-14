@@ -1,0 +1,112 @@
+---
+title: 'User roles and API access permissions in MxRep Backend'
+description: 'Four roles control which API panels a user can access: super-admin, institution admin, professor, and student each have distinct route permissions.'
+---
+
+Every user account in MxRep Backend carries one of four roles. The role is embedded in the
+JWT that the server issues at login, and it controls which routes your token can reach.
+Calling a route that your role is not permitted to access returns a `403 Forbidden`
+response immediately, before any business logic runs.
+
+## The four roles
+
+<CardGroup cols={2}>
+  <Card title="Super-admin" icon="shield-halved">
+    Manages the entire platform. Can approve or decline institution registration requests,
+    create and manage institutions, and access any panel. There is only one super-admin
+    role and it is provisioned directly in the database.
+  </Card>
+  <Card title="Institution admin" icon="building-columns">
+    Manages a single institution. Can approve or decline professor requests for their
+    institution, invite professors directly, view institution-scoped data, and access
+    the admin panel routes. Identified by `role: "admin"` or `isAdmin: true` on the user
+    record.
+  </Card>
+  <Card title="Professor" icon="chalkboard-user">
+    Teaches within an institution. Can create and manage simulation games, groups, classes,
+    and teams, and configure game templates (BOMs, assets, employees, expenses). A professor
+    account is created only after an admin approves the registration request or sends a
+    direct invite.
+  </Card>
+  <Card title="Student" icon="graduation-cap">
+    Enrolled in an institution. Can view active games they are assigned to through a group
+    and manage their team's simulation runs — creating, activating, pausing, and completing
+    runs. Student accounts are self-registered through the email-verification flow.
+  </Card>
+</CardGroup>
+
+## Role and panel access
+
+| Role | Panel | Example accessible routes |
+|------|-------|--------------------------|
+| `super-admin` | Super-admin panel | Review institution requests, list all institutions |
+| `admin` | Admin panel | Approve/decline professor requests, invite professors, view institution members |
+| `professor` | Professor panel | Create/manage games, groups, classes, teams, and simulation templates |
+| `student` | Student panel | View enrolled games, create and control team simulation runs |
+
+<Note>
+  The JWT payload contains a `body.role` field (and optionally `body.isAdmin`). The
+  server checks this field on every request to a role-protected route. If the role does
+  not match, the request is rejected before any data is read or written.
+</Note>
+
+## 403 error response
+
+When you call a route that your role cannot access, the API returns:
+
+```json
+{
+  "error": "Forbidden: Insufficient privileges"
+}
+```
+
+This response also occurs if:
+
+- Your token is valid but the `role` claim does not satisfy the route requirement
+- Your token is missing the `body.role` field entirely
+
+A `403` is different from a `401`: a `401` means no token was provided or the token
+itself is invalid/expired, while a `403` means the token is valid but the authenticated
+user lacks the necessary role.
+
+```bash
+# Example: a student token calling an admin-only route
+curl -X POST https://your-api-host/tecbooks/mxrep/admin-panel/approve-professor \
+  -H "Authorization: Bearer <student-token>" \
+  -H "Content-Type: application/json" \
+  -d '{ "requestId": "64a1f2c3e4b0a1234567891a" }'
+```
+
+```json
+{
+  "error": "Forbidden: Insufficient privileges"
+}
+```
+
+<Warning>
+  Never expose tokens with elevated roles (admin, super-admin) in client-side code or
+  public repositories. These tokens grant write access to institution and user data.
+</Warning>
+
+## Checking your own role
+
+After a successful login, the response body includes the authenticated user's `role`
+field. Use this value in your client to conditionally render UI elements or guard
+client-side routes.
+
+```json
+{
+  "success": true,
+  "token": "eyJhbGci...",
+  "user": {
+    "role": "professor",
+    ...
+  }
+}
+```
+
+<Tip>
+  Always enforce role checks server-side. Client-side role guards are a UX convenience,
+  not a security control. The API rejects unauthorized requests regardless of what the
+  client sends.
+</Tip>

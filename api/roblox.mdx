@@ -1,0 +1,200 @@
+---
+title: 'Roblox integration — simulator data ingestion endpoints'
+description: 'GET /roblox/sendData receives production-line simulation data from the Roblox game and stores it in MongoDB for financial analysis.'
+---
+
+The Roblox module is the ingestion layer between the MxRep Roblox production-line simulator and the backend. When a team runs a simulation inside the Roblox game, their Lua script calls this endpoint to push production-line data — process stations, operator counts, cycle times, BOM references, and quality metrics — to the backend. The backend computes capacity utilization, investment totals, BOM subtotals, and depreciation from that payload and persists the results so the student panel's `/get-runs` endpoint can surface them as financial indicators.
+
+<Note>
+  These endpoints are designed to be called by a Roblox Lua script running inside the game engine, not by human users directly. No authentication header is required; the Roblox game engine calls these URLs over HTTP during a simulation run.
+</Note>
+
+## Base path
+
+All Roblox integration endpoints are served under `/roblox`. The server runs on port `3000` by default.
+
+---
+
+## Endpoints
+
+### GET /roblox/
+
+Triggers the data ingestion and financial computation pipeline. The endpoint currently runs against a hard-coded representative payload (see [implementation note](#implementation-note) below), computes capacity, expenses, and BOM data, and returns the enriched object.
+
+Both `GET /roblox/` and `GET /roblox/sendData` resolve to the same handler (`generateData`).
+
+**Request**
+
+No query parameters or request body are required at this stage of the implementation.
+
+**Response**
+
+<ResponseField name="success" type="boolean" required>
+  `true` when the pipeline completes without error.
+</ResponseField>
+
+<ResponseField name="data" type="object" required>
+  The enriched simulation payload returned after all use-cases run.
+
+  <Expandable title="data properties">
+    <ResponseField name="customerOrder" type="number">
+      Total units ordered by the customer for the simulation period (e.g. `16000`).
+    </ResponseField>
+
+    <ResponseField name="anualCapacity" type="number">
+      The production line's maximum annual output capacity in units (e.g. `30857`).
+    </ResponseField>
+
+    <ResponseField name="quality" type="number">
+      Quality rate expressed as a decimal between 0 and 1 (e.g. `0.8` = 80 %). Used to derive the warehouse order quantity: `customerOrder / quality`.
+    </ResponseField>
+
+    <ResponseField name="processesInProductionLine" type="object[]">
+      Array of process-station objects representing each workstation on the production line.
+
+      <Expandable title="process station properties">
+        <ResponseField name="description" type="string">
+          Human-readable station name (e.g. `"Estampacion placa 1"`, `"Ensamble base"`).
+        </ResponseField>
+
+        <ResponseField name="totalTime" type="number">
+          Total processing time for one unit at this station, in seconds.
+        </ResponseField>
+
+        <ResponseField name="numberOperators" type="number">
+          Number of operators assigned to this station. Used to calculate the station's contribution to the overall cycle time: `totalTime / numberOperators`.
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+
+    <ResponseField name="roblox" type="object">
+      Roblox-specific metadata attached to the payload.
+
+      <Expandable title="roblox properties">
+        <ResponseField name="processesInProductionLine.bom.bomId" type="string">
+          Reference ID for the Bill of Materials used by this production line (e.g. `"BOM001"`).
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+**Example request**
+
+```bash
+curl -X GET "http://localhost:3000/roblox/" \
+  -H "Content-Type: application/json"
+```
+
+**Example response**
+
+```json
+{
+  "success": true,
+  "data": {
+    "customerOrder": 16000,
+    "anualCapacity": 30857,
+    "quality": 0.8,
+    "processesInProductionLine": [
+      {
+        "description": "Estampacion placa 1",
+        "totalTime": 60,
+        "numberOperators": 6
+      },
+      {
+        "description": "Ensamble base",
+        "totalTime": 12,
+        "numberOperators": 1
+      }
+    ],
+    "roblox": {
+      "processesInProductionLine": {
+        "bom": {
+          "bomId": "BOM001"
+        }
+      }
+    }
+  }
+}
+```
+
+---
+
+### GET /roblox/sendData
+
+Alias for `GET /roblox/`. Both routes invoke the same `generateData` controller.
+
+**Request**
+
+No query parameters or request body are required.
+
+**Example request**
+
+```bash
+curl -X GET "http://localhost:3000/roblox/sendData" \
+  -H "Content-Type: application/json"
+```
+
+**Roblox Lua example**
+
+This is how a Lua script inside the Roblox game would call this endpoint:
+
+```lua
+local HttpService = game:GetService("HttpService")
+
+local url = "http://localhost:3000/roblox/sendData"
+
+local success, result = pcall(function()
+    return HttpService:GetAsync(url)
+end)
+
+if success then
+    local data = HttpService:JSONDecode(result)
+    if data.success then
+        print("Simulation data sent successfully.")
+    end
+else
+    warn("Failed to send simulation data: " .. tostring(result))
+end
+```
+
+<Tip>
+  In production, replace `localhost:3000` with the deployed server URL or an ngrok tunnel. The backend sets `Access-Control-Allow-Origin: *`, so no additional CORS configuration is needed on the Roblox side.
+</Tip>
+
+---
+
+## What gets computed
+
+When the endpoint is called, the controller runs three use-cases in sequence:
+
+| Use-case | Service(s) used | What it computes |
+|---|---|---|
+| `getCapacity` | `wareHouseOrder`, `capacityOcupated`, `getCycleTime` | Warehouse order quantity (`customerOrder / quality`), capacity utilization percentage, and total cycle time across all stations |
+| `generateExpenses` | `getInvestment` | Total initial investment by summing building, machinery, computer equipment, transport, working capital, and civil works |
+| `getBom` | — (stubbed) | Retrieves the BOM subtotal for the referenced `bomId`; currently returns a hardcoded value of `100,000` |
+
+<Warning>
+  `getDepreciation` is defined but commented out in the controller. Depreciation calculations are not applied to the returned data yet.
+</Warning>
+
+---
+
+## Data model context
+
+The enriched data from this endpoint feeds into the `Run`, `Line`, and related runtime models stored in MongoDB.
+
+| Model | Key fields |
+|---|---|
+| `Run` | `currentCapital`, `totalRevenue`, `totalExpenses`, `metrics` (units produced, defect rate, utilization rate), `lineIds`, `status` |
+| `Line` | `bomId`, `processStations`, `efficiency`, `utilizationRate`, `totalUnitsProduced` |
+
+Once a run record is persisted, the student panel retrieves it via the `/get-runs` endpoint, which maps the raw production data to financial indicators shown in the dashboard.
+
+---
+
+## Implementation note
+
+The controller currently uses a hardcoded `robloxData` object rather than reading query parameters or a request body from the incoming HTTP request. This means the endpoint ignores any data sent by the caller and always processes the same representative production line.
+
+This is an in-progress implementation. When the dynamic ingestion path is complete, the Roblox Lua client will pass the actual simulation state as query parameters or a JSON body, and the controller will read those values instead of the hardcoded defaults.

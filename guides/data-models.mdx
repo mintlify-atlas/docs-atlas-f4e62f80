@@ -1,0 +1,672 @@
+---
+title: 'MxRep Backend MongoDB collections and data model guide'
+description: 'Reference for all MongoDB collections in MxRep Backend — actors, games, groups, templates, requests, and config — with field names and types.'
+---
+
+MxRep Backend stores all data in MongoDB Atlas and accesses it through [Mongoose](https://mongoosejs.com/) schemas. Every document is identified by MongoDB's auto-generated `_id` (`ObjectId`). Relations between documents are expressed as `ObjectId` references that you populate with Mongoose's `.populate()` method. This page documents every collection, its fields, and how the models connect.
+
+## Model overview
+
+The collections are organized into five groups that reflect the domain structure of the application.
+
+<CardGroup cols={3}>
+  <Card title="Actors" icon="users">
+    Users and institutions — the people and organizations that own everything else.
+  </Card>
+  <Card title="Games" icon="gamepad">
+    Games, runs, lines, configurations, and runtime documents generated during gameplay.
+  </Card>
+  <Card title="Groups" icon="object-group">
+    Classes, groups, and teams that organize students for a game.
+  </Card>
+  <Card title="Templates" icon="copy">
+    Reusable game elements: BOMs, assets, employees, materials, processes, expenses, jobs, and skills.
+  </Card>
+  <Card title="Requests" icon="file-pen-line">
+    Onboarding requests for new institutions and professors.
+  </Card>
+  <Card title="Config" icon="sliders">
+    Premises and orders configurations that parameterize the game simulation.
+  </Card>
+</CardGroup>
+
+---
+
+## Actors
+
+<AccordionGroup>
+  <Accordion title="User" defaultOpen={false}>
+    The `User` collection stores every person in the system: super-admins, admins, professors, and students. Every user belongs to exactly one institution.
+
+    | Field | Type | Required | Description |
+    |-------|------|----------|-------------|
+    | `institutionId` | ObjectId → Institution | Yes | The institution this user belongs to |
+    | `firstNames` | String | Yes | Given name(s) |
+    | `lastNames` | String | Yes | Family name(s) |
+    | `department` | String | No | Organizational department |
+    | `email` | String | Yes, unique | Login email address |
+    | `passwordHash` | String | No | bcrypt hash of the user's password |
+    | `role` | String enum | Yes | One of `super-admin`, `admin`, `professor`, `student` |
+    | `isAdmin` | Boolean | No | Shortcut flag; defaults to `false` |
+    | `needsToConfigurePass` | Boolean | No | `true` until the user sets their own password; defaults to `true` |
+    | `createdAt` | Date | No | Auto-set to the current timestamp |
+
+    <Note>
+    New users created by an admin arrive with `needsToConfigurePass: true`. The user must complete a password-setup flow before they can log in normally.
+    </Note>
+  </Accordion>
+
+  <Accordion title="Institution" defaultOpen={false}>
+    The `Institution` collection represents a university, school, or organization that subscribes to MxRep. Each institution is the root owner of its users and games.
+
+    | Field | Type | Required | Description |
+    |-------|------|----------|-------------|
+    | `name` | String | Yes, unique | Full institution name |
+    | `country` | String | No | Country of operation |
+    | `city` | String | No | City of operation |
+    | `phoneNumber` | Number | No | Contact phone number |
+    | `email` | String | No, unique | Administrative contact email |
+    | `domain` | String | No, unique | Email domain used to identify institution members (e.g., `university.edu`) |
+    | `slug` | String | Yes, unique | URL-safe identifier used in routes |
+    | `status` | String enum | No | `active` or `disactive`; defaults to `active` |
+    | `createdAt` | Date | No | Auto-set to the current timestamp |
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Games
+
+<AccordionGroup>
+  <Accordion title="Game" defaultOpen={false}>
+    A `Game` is the top-level container for a simulation session. A professor creates a game, assigns it to a group, and students join via the unique `code`.
+
+    | Field | Type | Required | Description |
+    |-------|------|----------|-------------|
+    | `institutionId` | ObjectId → Institution | Yes | Owning institution |
+    | `professorId` | ObjectId → User | Yes | Professor who created the game |
+    | `groupId` | ObjectId → Group | Yes | The student group participating |
+    | `name` | String | Yes | Human-readable game name |
+    | `code` | String | Yes, unique | Short join code that students use to enter the game |
+    | `description` | String | No | Optional description |
+    | `configurationId` | ObjectId → GameConfiguration | Yes | The configuration that sets rules and available resources |
+    | `status` | String enum | No | `draft`, `active`, `paused`, `completed`, or `archived`; defaults to `draft` |
+    | `startDate` | Date | No | Scheduled or actual start date |
+    | `endDate` | Date | No | Scheduled or actual end date |
+    | `createdAt` / `updatedAt` | Date | No | Auto-set timestamps |
+  </Accordion>
+
+  <Accordion title="GameConfiguration" defaultOpen={false}>
+    A `GameConfiguration` defines the rules and available resources for a game: starting capital, duration, and the catalogue of assets, employees, BOMs, expenses, materials, and processes that teams can use.
+
+    | Field | Type | Required | Description |
+    |-------|------|----------|-------------|
+    | `name` | String | Yes | Configuration name |
+    | `description` | String | No | Optional description |
+    | `initialCapital` | Number | No | Starting cash for each team; defaults to 1,000,000 |
+    | `gameDurationMonths` | Number | No | Simulation length in months; defaults to 12 |
+    | `premisesConfigId` | ObjectId → PremisesConfig | Yes | Economic and fiscal assumptions |
+    | `ordersConfigId` | ObjectId → OrdersConfig | Yes | Order volume distribution by month |
+    | `availableAssetIds` | ObjectId[] → AssetTemplate | No | Assets teams can purchase |
+    | `availableEmployeeIds` | ObjectId[] → EmployeeTemplate | No | Employee types teams can hire |
+    | `availableBOMIds` | ObjectId[] → BOM | No | Products teams can manufacture |
+    | `availableExpenseIds` | ObjectId[] → ExpenseTemplate | No | Recurring expenses teams may incur |
+    | `availableMaterialIds` | ObjectId[] → Material | No | Raw materials teams can buy |
+    | `availableProcessIds` | ObjectId[] → Process | No | Production processes available on lines |
+    | `createdAt` | Date | No | Auto-set to the current timestamp |
+  </Accordion>
+
+  <Accordion title="Run" defaultOpen={false}>
+    A `Run` is the live simulation state for one team inside a game. It tracks the team's finances, time progression, production lines, inventory, orders, and performance metrics throughout the simulation.
+
+    | Field | Type | Required | Description |
+    |-------|------|----------|-------------|
+    | `teamId` | ObjectId → Team | Yes | The team this run belongs to |
+    | `gameId` | ObjectId → Game | Yes | The parent game |
+    | `configurationId` | ObjectId → GameConfiguration | Yes | Snapshot of the game configuration |
+    | `code` | String | Yes | Unique run identifier |
+    | `currentCapital` | Number | Yes | Current cash balance |
+    | `totalRevenue` | Number | No | Cumulative revenue; defaults to 0 |
+    | `totalExpenses` | Number | No | Cumulative expenses; defaults to 0 |
+    | `currentMonth` | Number | No | Current simulation month (1–12+); defaults to 1 |
+    | `currentDay` | Number | No | Current day within the month; defaults to 1 |
+    | `simulationSpeed` | Number | No | Time multiplier; defaults to 1 |
+    | `isPaused` | Boolean | No | Whether the simulation is paused; defaults to `false` |
+    | `lineIds` | ObjectId[] → Line | No | Production lines the team has set up |
+    | `purchasedAssets` | ObjectId[] → PurchasedAsset | No | Assets the team has bought |
+    | `hiredEmployees` | ObjectId[] → HiredEmployee | No | Employees the team has hired |
+    | `recurringExpenses` | ObjectId[] → RecurringExpense | No | Active recurring costs |
+    | `inventoryItems` | ObjectId[] → InventoryItem | No | Raw material inventory |
+    | `activeOrders` | ObjectId[] → Order | No | Orders currently in production |
+    | `completedOrders` | ObjectId[] → Order | No | Fulfilled orders |
+    | `productionBatches` | ObjectId[] → ProductionBatch | No | All batches across all lines |
+    | `transactions` | ObjectId[] → Transaction | No | Full financial ledger |
+    | `score` | Number | No | Aggregate score; defaults to 0 |
+    | `status` | String enum | No | `not-started`, `in-progress`, `paused`, `completed`, or `abandoned`; defaults to `not-started` |
+    | `startedAt` / `endedAt` | Date | No | Simulation start and end timestamps |
+    | `createdAt` / `updatedAt` | Date | No | Auto-set timestamps |
+
+    ### metrics sub-object
+
+    The `metrics` field is an embedded object (not a separate collection) that accumulates performance data during the run.
+
+    | Field | Type | Default | Description |
+    |-------|------|---------|-------------|
+    | `metrics.totalUnitsProduced` | Number | 0 | Total units produced across all lines |
+    | `metrics.totalUnitsShipped` | Number | 0 | Total units successfully shipped to customers |
+    | `metrics.onTimeDeliveryRate` | Number | 0 | Fraction of orders delivered on or before due date (0–1) |
+    | `metrics.defectRate` | Number | 0 | Fraction of produced units that failed quality checks (0–1) |
+    | `metrics.utilizationRate` | Number | 0 | Average utilization across all production lines (0–1) |
+  </Accordion>
+
+  <Accordion title="Line" defaultOpen={false}>
+    A `Line` represents a single production line within a run. Teams configure lines with process stations, then assign assets and employees to those stations.
+
+    | Field | Type | Required | Description |
+    |-------|------|----------|-------------|
+    | `runId` | ObjectId → Run | Yes | The run this line belongs to |
+    | `bomId` | ObjectId → BOM | No | The product this line manufactures |
+    | `name` | String | Yes | Line name |
+    | `description` | String | No | Optional description |
+    | `lineNumber` | Number | No | Display order number |
+    | `processStations` | ObjectId[] → ProcessStation | No | Configured stations on this line |
+    | `status` | String enum | No | `idle`, `running`, `paused`, `maintenance`, or `shutdown`; defaults to `idle` |
+    | `efficiency` | Number | No | Overall line efficiency multiplier; defaults to 1.0 |
+    | `utilizationRate` | Number | No | Current utilization (0–1); defaults to 0 |
+    | `totalUnitsProduced` | Number | No | Cumulative units this line has produced; defaults to 0 |
+    | `currentBatchId` | ObjectId → ProductionBatch | No | The batch currently in progress |
+    | `queuedBatches` | ObjectId[] → ProductionBatch | No | Batches waiting to start |
+    | `startedAt` / `endedAt` | Date | No | Line operation timestamps |
+    | `createdAt` / `updatedAt` | Date | No | Auto-set timestamps |
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Groups
+
+<AccordionGroup>
+  <Accordion title="Class" defaultOpen={false}>
+    A `Class` is an academic class managed by a professor within an institution. It is the parent container for one or more groups.
+
+    | Field | Type | Required | Description |
+    |-------|------|----------|-------------|
+    | `institutionId` | ObjectId → Institution | Yes | Owning institution |
+    | `professorId` | ObjectId → User | Yes | Professor responsible for the class |
+    | `name` | String | Yes | Class name |
+    | `description` | String | No | Optional description |
+    | `code` | String | Yes | Unique class identifier or enrollment code |
+    | `createdAt` | Date | No | Auto-set to the current timestamp |
+  </Accordion>
+
+  <Accordion title="Group" defaultOpen={false}>
+    A `Group` is a collection of students within a class. Each group is assigned to a game and its members form teams for the simulation.
+
+    | Field | Type | Required | Description |
+    |-------|------|----------|-------------|
+    | `classId` | ObjectId → Class | Yes | Parent class |
+    | `professorId` | ObjectId → User | Yes | Managing professor |
+    | `name` | String | Yes | Group name |
+    | `description` | String | No | Optional description |
+    | `code` | String | Yes | Unique group identifier |
+    | `members` | ObjectId[] → User | No | Student members of the group |
+    | `status` | String enum | No | `active` or `inactive`; defaults to `active` |
+    | `createdAt` | Date | No | Auto-set to the current timestamp |
+  </Accordion>
+
+  <Accordion title="Team" defaultOpen={false}>
+    A `Team` is a subset of students within a group that competes together in a single game. Each team gets its own `Run` document.
+
+    | Field | Type | Required | Description |
+    |-------|------|----------|-------------|
+    | `gameId` | ObjectId → Game | Yes | The game this team is playing |
+    | `name` | String | Yes | Team name |
+    | `studentIds` | ObjectId[] → User | No | Students on the team |
+    | `createdAt` | Date | No | Auto-set to the current timestamp |
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Templates
+
+Templates are reusable definitions scoped to `system`, `institution`, or `professor`. System-scoped templates are available to every institution; institution-scoped ones are created by admins; professor-scoped ones are created by individual professors. Templates are referenced by a `GameConfiguration` to control what teams can use in a game.
+
+<AccordionGroup>
+  <Accordion title="BOM (bill of materials)" defaultOpen={false}>
+    A `BOM` defines a finished product: the materials needed to make it, the processes required, how long it takes, and the selling price.
+
+    | Field | Type | Required | Description |
+    |-------|------|----------|-------------|
+    | `institutionId` | ObjectId → Institution | No | Owning institution (if institution-scoped) |
+    | `professorId` | ObjectId → User | No | Owning professor (if professor-scoped) |
+    | `scope` | String enum | No | `system`, `institution`, or `professor`; defaults to `professor` |
+    | `name` | String | Yes | Product name |
+    | `description` | String | No | Optional description |
+    | `requiredMaterials` | Array | No | List of `{ material: ObjectId → Material, quantity: Number }` pairs |
+    | `processes` | ObjectId[] → Process | No | Ordered production steps |
+    | `productionTimeMinutes` | Number | Yes | Total time to produce one unit; defaults to 60 |
+    | `sellingPrice` | Number | Yes | Unit selling price; defaults to 0 |
+    | `createdAt` | Date | No | Auto-set to the current timestamp |
+  </Accordion>
+
+  <Accordion title="AssetTemplate" defaultOpen={false}>
+    An `AssetTemplate` is the catalogue definition of a purchasable asset (machinery, vehicles, buildings, etc.). When a team purchases an asset during a run, a `PurchasedAsset` document is created from this template.
+
+    | Field | Type | Required | Description |
+    |-------|------|----------|-------------|
+    | `institutionId` | ObjectId → Institution | No | Owning institution |
+    | `professorId` | ObjectId → User | No | Owning professor |
+    | `scope` | String enum | No | `system`, `institution`, or `professor`; defaults to `professor` |
+    | `name` | String | Yes | Asset name |
+    | `description` | String | No | Optional description |
+    | `type` | String enum | Yes | `machinery`, `transportation`, `building`, `technology`, or `equipment` |
+    | `purchaseCost` | Number | Yes | One-time purchase price |
+    | `maintenanceCostPerMonth` | Number | No | Monthly maintenance cost; defaults to 0 |
+    | `salvageValue` | Number | No | Residual value at end of useful life; defaults to 0 |
+    | `usefulLifeYears` | Number | No | Expected useful life for depreciation; defaults to 10 |
+    | `capacity` | Number | No | Output capacity (units per hour or day) |
+    | `efficiency` | Number | No | Efficiency multiplier; defaults to 1.0 |
+    | `createdAt` | Date | No | Auto-set to the current timestamp |
+  </Accordion>
+
+  <Accordion title="EmployeeTemplate" defaultOpen={false}>
+    An `EmployeeTemplate` defines a hireable worker type. When a team hires an employee during a run, a `HiredEmployee` document is created from this template.
+
+    | Field | Type | Required | Description |
+    |-------|------|----------|-------------|
+    | `institutionId` | ObjectId → Institution | No | Owning institution |
+    | `professorId` | ObjectId → User | No | Owning professor |
+    | `scope` | String enum | No | `system`, `institution`, or `professor`; defaults to `professor` |
+    | `name` | String | Yes | Template name |
+    | `description` | String | Yes | Role description |
+    | `jobId` | ObjectId → Job | Yes | The job this employee fills |
+    | `skills` | ObjectId[] → Skill | No | Skills this employee possesses |
+    | `baseEfficiency` | Number | Yes | Efficiency multiplier (0.1–2.0); defaults to 1.0 |
+    | `monthlySalary` | Number | Yes | Monthly compensation |
+    | `hiringCost` | Number | No | One-time hiring cost; defaults to 0 |
+    | `createdAt` | Date | No | Auto-set to the current timestamp |
+  </Accordion>
+
+  <Accordion title="Material" defaultOpen={false}>
+    A `Material` is a raw material that teams purchase and consume during production. Materials are referenced in BOM `requiredMaterials` arrays.
+
+    | Field | Type | Required | Description |
+    |-------|------|----------|-------------|
+    | `institutionId` | ObjectId → Institution | No | Owning institution |
+    | `professorId` | ObjectId → User | No | Owning professor |
+    | `scope` | String enum | No | `system`, `institution`, or `professor`; defaults to `professor` |
+    | `name` | String | Yes | Material name |
+    | `description` | String | No | Optional description |
+    | `unit` | String | No | Unit of measure (e.g., `kg`, `liter`, `unit`); defaults to `unit` |
+    | `unitCost` | Number | Yes | Cost per unit |
+    | `leadTimeDays` | Number | No | Procurement lead time; defaults to 1 |
+    | `minimumOrderQuantity` | Number | No | Minimum purchase quantity; defaults to 1 |
+    | `supplier` | String | No | Supplier name |
+    | `createdAt` | Date | No | Auto-set to the current timestamp |
+  </Accordion>
+
+  <Accordion title="Process" defaultOpen={false}>
+    A `Process` defines a single manufacturing step that can be added to a production line. Processes specify what assets and labor are required and how long each run takes.
+
+    | Field | Type | Required | Description |
+    |-------|------|----------|-------------|
+    | `institutionId` | ObjectId → Institution | No | Owning institution |
+    | `professorId` | ObjectId → User | No | Owning professor |
+    | `scope` | String enum | No | `system`, `institution`, or `professor`; defaults to `professor` |
+    | `name` | String | Yes | Process name |
+    | `description` | String | Yes | What this process does |
+    | `sequenceOrder` | Number | No | Default position in a production line; defaults to 0 |
+    | `requiredAssets` | ObjectId[] → AssetTemplate | No | Asset types that must be assigned to run this process |
+    | `requiredJobs` | Array | No | List of `{ job: ObjectId → Job, quantity: Number }` pairs |
+    | `durationMinutes` | Number | Yes | Processing time per batch; defaults to 30 |
+    | `setupTimeMinutes` | Number | No | One-time setup time; defaults to 0 |
+    | `operatingCostPerRun` | Number | No | Fixed cost each time the process runs; defaults to 0 |
+    | `createdAt` | Date | No | Auto-set to the current timestamp |
+  </Accordion>
+
+  <Accordion title="ExpenseTemplate" defaultOpen={false}>
+    An `ExpenseTemplate` defines a recurring or one-time cost that teams can take on during a run (rent, utilities, insurance, marketing, etc.).
+
+    | Field | Type | Required | Description |
+    |-------|------|----------|-------------|
+    | `institutionId` | ObjectId → Institution | No | Owning institution |
+    | `professorId` | ObjectId → User | No | Owning professor |
+    | `scope` | String enum | No | `system`, `institution`, or `professor`; defaults to `professor` |
+    | `name` | String | Yes | Expense name |
+    | `description` | String | Yes | What this expense covers |
+    | `category` | String | No | Free-form category (e.g., `utilities`, `rent`, `insurance`) |
+    | `type` | String enum | No | `fixed`, `variable`, or `one-time`; defaults to `fixed` |
+    | `amount` | Number | Yes | Cost amount |
+    | `frequency` | String enum | No | `monthly`, `quarterly`, `yearly`, or `one-time`; defaults to `monthly` |
+    | `createdAt` | Date | No | Auto-set to the current timestamp |
+  </Accordion>
+
+  <Accordion title="Job" defaultOpen={false}>
+    A `Job` defines a job title and its base compensation. Employee templates and process stations reference jobs to model workforce requirements.
+
+    | Field | Type | Required | Description |
+    |-------|------|----------|-------------|
+    | `institutionId` | ObjectId → Institution | No | Owning institution |
+    | `professorId` | ObjectId → User | No | Owning professor |
+    | `scope` | String enum | No | `system`, `institution`, or `professor`; defaults to `professor` |
+    | `name` | String | Yes | Internal name |
+    | `jobTitle` | String | Yes | Display job title |
+    | `description` | String | No | Role description |
+    | `skillsNeeded` | ObjectId[] → Skill | No | Skills required for this job |
+    | `baseSalary` | Number | Yes | Base monthly salary |
+    | `createdAt` | Date | No | Auto-set to the current timestamp |
+  </Accordion>
+
+  <Accordion title="Skill" defaultOpen={false}>
+    A `Skill` represents a capability that an employee can possess or a job can require. Skills are used to match employees to roles and track training.
+
+    | Field | Type | Required | Description |
+    |-------|------|----------|-------------|
+    | `institutionId` | ObjectId → Institution | No | Owning institution |
+    | `professorId` | ObjectId → User | No | Owning professor |
+    | `scope` | String enum | No | `system`, `institution`, or `professor`; defaults to `system` |
+    | `name` | String | Yes | Skill name |
+    | `description` | String | Yes | What this skill represents |
+    | `category` | String | No | Skill category (e.g., `technical`, `management`, `quality-control`) |
+    | `createdAt` | Date | No | Auto-set to the current timestamp |
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Runtime documents
+
+Runtime documents are created during an active simulation run and represent the team's live decisions and state.
+
+<AccordionGroup>
+  <Accordion title="PurchasedAsset" defaultOpen={false}>
+    Created when a team buys an asset during a run. Tracks financial depreciation, maintenance history, and assignment to a production line.
+
+    | Field | Type | Required | Description |
+    |-------|------|----------|-------------|
+    | `runId` | ObjectId → Run | Yes | Parent run |
+    | `assetTemplateId` | ObjectId → AssetTemplate | Yes | Source template |
+    | `assetName` | String | Yes | Instance name |
+    | `assetNumber` | String | No | Internal tracking number |
+    | `purchasePrice` | Number | Yes | Price paid at purchase |
+    | `currentValue` | Number | Yes | Book value after depreciation |
+    | `accumulatedDepreciation` | Number | No | Total depreciation applied; defaults to 0 |
+    | `salvageValue` | Number | No | Expected residual value; defaults to 0 |
+    | `status` | String enum | No | `active`, `maintenance`, `broken`, `idle`, or `sold`; defaults to `active` |
+    | `location` | String | No | Physical or logical location |
+    | `assignedToLineId` | ObjectId → Line | No | Line this asset is assigned to |
+    | `totalOperatingHours` | Number | No | Cumulative operating hours; defaults to 0 |
+    | `maintenanceHistory` | Array | No | List of `{ date, type, cost, description }` records |
+    | `purchaseDate` | Date | Yes | Date of purchase |
+    | `lastMaintenanceDate` / `nextMaintenanceDate` | Date | No | Maintenance schedule |
+    | `createdAt` / `updatedAt` | Date | No | Auto-set timestamps |
+  </Accordion>
+
+  <Accordion title="HiredEmployee" defaultOpen={false}>
+    Created when a team hires an employee during a run. Tracks compensation, performance, assignment, and training history.
+
+    | Field | Type | Required | Description |
+    |-------|------|----------|-------------|
+    | `runId` | ObjectId → Run | Yes | Parent run |
+    | `employeeTemplateId` | ObjectId → EmployeeTemplate | Yes | Source template |
+    | `jobId` | ObjectId → Job | Yes | The job this employee fills |
+    | `employeeName` | String | Yes | Employee's name |
+    | `employeeNumber` | String | No | Internal tracking number |
+    | `monthlySalary` | Number | Yes | Monthly compensation |
+    | `totalPaid` | Number | No | Cumulative salary paid; defaults to 0 |
+    | `hiringCost` | Number | No | One-time hiring cost; defaults to 0 |
+    | `efficiency` | Number | No | Current efficiency multiplier; defaults to 1.0 |
+    | `productivityScore` | Number | No | Productivity score (0–100); defaults to 100 |
+    | `hoursWorked` | Number | No | Cumulative hours worked; defaults to 0 |
+    | `status` | String enum | No | `active`, `on-leave`, `training`, or `terminated`; defaults to `active` |
+    | `assignedToLineId` | ObjectId → Line | No | Assigned production line |
+    | `assignedToProcessId` | ObjectId → ProcessStation | No | Assigned process station |
+    | `hireDate` | Date | Yes | Date of hire |
+    | `terminationDate` | Date | No | Date of termination (if applicable) |
+    | `lastPaymentDate` | Date | No | Date of last payroll |
+    | `trainingCompleted` | Array | No | List of `{ skillId, completedDate, cost }` records |
+    | `createdAt` / `updatedAt` | Date | No | Auto-set timestamps |
+  </Accordion>
+
+  <Accordion title="RecurringExpense" defaultOpen={false}>
+    Created when a team activates an expense during a run. Tracks payment history and scheduling.
+
+    | Field | Type | Required | Description |
+    |-------|------|----------|-------------|
+    | `runId` | ObjectId → Run | Yes | Parent run |
+    | `expenseTemplateId` | ObjectId → ExpenseTemplate | Yes | Source template |
+    | `name` | String | Yes | Expense name |
+    | `description` | String | No | Optional description |
+    | `category` | String | No | Expense category |
+    | `amount` | Number | Yes | Amount per payment |
+    | `frequency` | String enum | No | `monthly`, `quarterly`, `yearly`, or `one-time`; defaults to `monthly` |
+    | `totalPaid` | Number | No | Cumulative amount paid; defaults to 0 |
+    | `paymentCount` | Number | No | Number of payments made; defaults to 0 |
+    | `status` | String enum | No | `active`, `paused`, `cancelled`, or `completed`; defaults to `active` |
+    | `startDate` | Date | Yes | When this expense begins |
+    | `endDate` | Date | No | When this expense ends |
+    | `nextPaymentDate` / `lastPaymentDate` | Date | No | Payment scheduling |
+    | `payments` | Array | No | List of `{ date, amount, transactionId }` payment records |
+    | `createdAt` / `updatedAt` | Date | No | Auto-set timestamps |
+  </Accordion>
+
+  <Accordion title="InventoryItem" defaultOpen={false}>
+    Tracks a team's stock of a specific raw material during a run.
+
+    | Field | Type | Required | Description |
+    |-------|------|----------|-------------|
+    | `runId` | ObjectId → Run | Yes | Parent run |
+    | `materialId` | ObjectId → Material | Yes | The material being tracked |
+    | `quantity` | Number | Yes | Total quantity on hand; defaults to 0 |
+    | `reservedQuantity` | Number | No | Amount reserved for active production; defaults to 0 |
+    | `availableQuantity` | Number | No | Quantity available for new production; defaults to 0 |
+    | `warehouseLocation` | String | No | Storage location |
+    | `averageUnitCost` | Number | Yes | Weighted average cost per unit |
+    | `totalValue` | Number | Yes | Total inventory value (`quantity × averageUnitCost`) |
+    | `reorderPoint` | Number | No | Quantity threshold that triggers a reorder; defaults to 0 |
+    | `reorderQuantity` | Number | No | Amount to reorder; defaults to 0 |
+    | `lastRestocked` | Date | No | Date of last stock replenishment |
+    | `expirationDate` | Date | No | Expiration date (if applicable) |
+    | `createdAt` / `updatedAt` | Date | No | Auto-set timestamps |
+  </Accordion>
+
+  <Accordion title="Order" defaultOpen={false}>
+    Represents a customer order that a team must fulfill during a run. Orders drive production scheduling and measure delivery performance.
+
+    | Field | Type | Required | Description |
+    |-------|------|----------|-------------|
+    | `runId` | ObjectId → Run | Yes | Parent run |
+    | `bomId` | ObjectId → BOM | Yes | Product ordered |
+    | `orderNumber` | String | Yes | Unique order identifier |
+    | `quantity` | Number | Yes | Units ordered (minimum 1) |
+    | `unitPrice` | Number | Yes | Agreed price per unit |
+    | `totalValue` | Number | Yes | `quantity × unitPrice` |
+    | `orderDate` | Date | Yes | Date the order was placed |
+    | `dueDate` | Date | Yes | Delivery deadline |
+    | `completedDate` / `shippedDate` | Date | No | Actual completion and ship dates |
+    | `status` | String enum | No | `pending`, `in-production`, `completed`, `shipped`, `cancelled`, or `late`; defaults to `pending` |
+    | `quantityProduced` / `quantityShipped` | Number | No | Production and shipping progress; default 0 |
+    | `defectCount` | Number | No | Units that failed quality checks; defaults to 0 |
+    | `qualityScore` | Number | No | Quality score (0–100); defaults to 100 |
+    | `productionCost` | Number | No | Accumulated production cost; defaults to 0 |
+    | `profit` | Number | No | `totalValue - productionCost`; defaults to 0 |
+    | `latePenalty` / `earlyBonus` | Number | No | Financial adjustments for timing; default 0 |
+    | `createdAt` / `updatedAt` | Date | No | Auto-set timestamps |
+  </Accordion>
+
+  <Accordion title="ProductionBatch" defaultOpen={false}>
+    Tracks the execution of a specific production run for an order on a line. Records per-station progress, costs, and quality checks.
+
+    | Field | Type | Required | Description |
+    |-------|------|----------|-------------|
+    | `runId` | ObjectId → Run | Yes | Parent run |
+    | `orderId` | ObjectId → Order | Yes | The order this batch fulfills |
+    | `lineId` | ObjectId → Line | Yes | The line executing the batch |
+    | `bomId` | ObjectId → BOM | Yes | The product being manufactured |
+    | `batchNumber` | String | Yes | Unique batch identifier |
+    | `targetQuantity` | Number | Yes | Units to produce |
+    | `producedQuantity` | Number | No | Units completed; defaults to 0 |
+    | `defectQuantity` | Number | No | Units rejected; defaults to 0 |
+    | `status` | String enum | No | `queued`, `in-progress`, `completed`, `cancelled`, or `failed`; defaults to `queued` |
+    | `currentProcessStationId` | ObjectId → ProcessStation | No | Station currently processing this batch |
+    | `processStages` | Array | No | Per-station records with status, timing, assigned employees, and defect count |
+    | `scheduledStartTime` / `actualStartTime` | Date | No | Scheduling vs. actual start |
+    | `estimatedCompletionTime` / `actualCompletionTime` | Date | No | Estimated vs. actual finish |
+    | `totalProductionTime` | Number | No | Total minutes spent in production; defaults to 0 |
+    | `materialCost` / `laborCost` / `overheadCost` / `totalCost` | Number | No | Cost breakdown; all default to 0 |
+    | `qualityScore` | Number | No | Overall quality score; defaults to 100 |
+    | `qualityChecks` | Array | No | List of `{ checkDate, inspector, passed, notes }` inspection records |
+    | `createdAt` / `updatedAt` | Date | No | Auto-set timestamps |
+  </Accordion>
+
+  <Accordion title="ProcessStation" defaultOpen={false}>
+    A configured instance of a `Process` on a specific `Line`. Process stations are where assets and employees are assigned to carry out manufacturing steps.
+
+    | Field | Type | Required | Description |
+    |-------|------|----------|-------------|
+    | `lineId` | ObjectId → Line | Yes | Parent line |
+    | `processTemplateId` | ObjectId → Process | Yes | Source process template |
+    | `stationName` | String | Yes | Station display name |
+    | `stationNumber` | Number | Yes | Station number within the line |
+    | `sequenceOrder` | Number | Yes | Execution order relative to other stations |
+    | `assignedAssets` | ObjectId[] → PurchasedAsset | No | Assets assigned to this station |
+    | `assignedEmployees` | ObjectId[] → HiredEmployee | No | Employees assigned to this station |
+    | `status` | String enum | No | `idle`, `running`, `blocked`, `maintenance`, or `broken`; defaults to `idle` |
+    | `efficiency` | Number | No | Station efficiency multiplier; defaults to 1.0 |
+    | `utilizationRate` | Number | No | Current utilization (0–1); defaults to 0 |
+    | `totalUnitsProcessed` | Number | No | Cumulative units processed; defaults to 0 |
+    | `totalOperatingTime` / `totalDowntime` | Number | No | Operating and downtime in minutes; default 0 |
+    | `defectCount` | Number | No | Total defects produced; defaults to 0 |
+    | `currentBatchId` | ObjectId → ProductionBatch | No | Batch currently being processed |
+    | `queuedBatches` | ObjectId[] → ProductionBatch | No | Batches waiting at this station |
+    | `createdAt` / `updatedAt` | Date | No | Auto-set timestamps |
+  </Accordion>
+
+  <Accordion title="Transaction" defaultOpen={false}>
+    The financial ledger record for a run. Every inflow and outflow of capital creates a transaction document, maintaining a full audit trail with before/after balance snapshots.
+
+    | Field | Type | Required | Description |
+    |-------|------|----------|-------------|
+    | `runId` | ObjectId → Run | Yes | Parent run |
+    | `transactionNumber` | String | Yes | Unique transaction identifier |
+    | `type` | String enum | Yes | `inflow` or `outflow` |
+    | `category` | String enum | Yes | Inflows: `sales-revenue`, `loan`, `investment`, `asset-sale`, `other-income`. Outflows: `material-purchase`, `asset-purchase`, `salary`, `expense`, `loan-payment`, `tax`, `other-expense` |
+    | `amount` | Number | Yes | Transaction amount |
+    | `description` | String | Yes | Human-readable description |
+    | `notes` | String | No | Additional notes |
+    | `relatedOrderId` | ObjectId → Order | No | Associated order (if applicable) |
+    | `relatedAssetId` | ObjectId → PurchasedAsset | No | Associated asset (if applicable) |
+    | `relatedEmployeeId` | ObjectId → HiredEmployee | No | Associated employee (if applicable) |
+    | `relatedExpenseId` | ObjectId → RecurringExpense | No | Associated expense (if applicable) |
+    | `relatedInventoryItemId` | ObjectId → InventoryItem | No | Associated inventory item (if applicable) |
+    | `accountingPeriod` | Number | No | Simulation month number |
+    | `fiscalYear` | Number | No | Fiscal year |
+    | `balanceBefore` | Number | Yes | Capital balance before this transaction |
+    | `balanceAfter` | Number | Yes | Capital balance after this transaction |
+    | `status` | String enum | No | `pending`, `completed`, `cancelled`, or `failed`; defaults to `completed` |
+    | `transactionDate` | Date | Yes | Date the transaction occurred in the simulation |
+    | `createdAt` / `updatedAt` | Date | No | Auto-set timestamps |
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Requests
+
+<AccordionGroup>
+  <Accordion title="InstitutionRequest" defaultOpen={false}>
+    Submitted when a new institution applies to join MxRep. Contains both institution details and the contact person who will become the initial admin or professor.
+
+    | Field | Type | Required | Description |
+    |-------|------|----------|-------------|
+    | `name` | String | Yes | Institution name |
+    | `slug` | String | Yes | URL-safe institution identifier |
+    | `domain` | String | Yes | Institution email domain |
+    | `country` | String | No | Country |
+    | `city` | String | No | City |
+    | `contactEmail` | String | Yes | Official institution contact email |
+    | `phoneNumber` | String | Yes | Institution phone number |
+    | `email` | String | Yes | Contact person's personal email |
+    | `firstNames` | String | Yes | Contact person's given names |
+    | `lastNames` | String | Yes | Contact person's family names |
+    | `role` | String enum | Yes | Role of the contact person: `admin` or `professor` |
+    | `department` | String | No | Department of the contact person |
+    | `status` | String enum | No | `pending`, `approved`, or `declined`; defaults to `pending` |
+    | `createdAt` | Date | No | Auto-set to the current timestamp |
+  </Accordion>
+
+  <Accordion title="ProfessorRequest" defaultOpen={false}>
+    Submitted when a new professor applies to join an existing institution. Reviewed and approved by an institution admin.
+
+    | Field | Type | Required | Description |
+    |-------|------|----------|-------------|
+    | `institutionId` | ObjectId → Institution | Yes | The institution being applied to |
+    | `email` | String | Yes | Applicant's email address |
+    | `firstNames` | String | Yes | Applicant's given names |
+    | `lastNames` | String | Yes | Applicant's family names |
+    | `department` | String | Yes | Department within the institution |
+    | `status` | String enum | No | `pending`, `approved`, or `rejected`; defaults to `pending` |
+    | `createdAt` | Date | No | Auto-set to the current timestamp |
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Configuration
+
+<AccordionGroup>
+  <Accordion title="PremisesConfig" defaultOpen={false}>
+    Stores the economic, fiscal, and policy assumptions for a simulation year. Referenced by `GameConfiguration` to set the financial environment teams operate in.
+
+    | Field | Type | Default | Description |
+    |-------|------|---------|-------------|
+    | `year` | Number | — | The fiscal year these premises apply to |
+    | `economics.closingExchangeRate` | Number | 16.66 | Year-end exchange rate |
+    | `economics.nationalPrimeRate` | Number | 0.16 | National prime lending rate |
+    | `economics.cpp` | Number | 0.28 | Cost of capital reference rate |
+    | `economics.treasuryBills` | Number | 0.332 | Treasury bill rate |
+    | `economics.libor` | Number | 0.077 | LIBOR reference rate |
+    | `tax.nationalInflation` | Number | 0.043 | National inflation rate |
+    | `tax.incomeTaxRate` | Number | 0.34 | Corporate income tax rate |
+    | `tax.corporateTaxRate` | Number | 1.8 | Asset-based corporate tax rate |
+    | `tax.employeeProfitSharingRate` | Number | 0.1 | Employee profit sharing (PTU) rate |
+    | `tax.foreignInflation` | Number | null | Foreign inflation rate (if applicable) |
+    | `policies.inventoryPercentage` | Number | 0.20 | Target inventory as fraction of COGS |
+    | `policies.suppliersPercentage` | Number | 0.20 | Supplier payment terms as fraction |
+    | `policies.shortTermLiabilityPercentage` | Number | 0.03 | Short-term liability target |
+    | `policies.directProductCostPercentage` | Number | 0.15 | Direct cost allocation rate |
+    | `policies.indirectProductCostPercentage` | Number | 0.05 | Indirect cost allocation rate |
+    | `policies.salesExpensePercentage` | Number | 0.002 | Sales expense as fraction of revenue |
+    | `policies.administrationPercentage` | Number | 0.005 | Admin expense as fraction of revenue |
+    | `policies.buildingDepreciationRate` | Number | 0.05 | Annual building depreciation rate |
+    | `policies.machineryAndEquipmentDepreciationRate` | Number | 0.10 | Annual machinery depreciation rate |
+    | `policies.transportEquipmentDepreciationRate` | Number | 0.20 | Annual transport asset depreciation rate |
+    | `policies.computerEquipmentDepreciationRate` | Number | 0.085 | Annual computer equipment depreciation rate |
+  </Accordion>
+
+  <Accordion title="OrdersConfig" defaultOpen={false}>
+    Defines the total annual order volume and how it is distributed across the twelve months of a simulation. Referenced by `GameConfiguration`.
+
+    | Field | Type | Default | Description |
+    |-------|------|---------|-------------|
+    | `ordersPerYear` | Number | 100,000 | Total orders generated in a full simulation year |
+    | `ordersByMonth.january` | Number | 0.08 | Fraction of annual orders in January |
+    | `ordersByMonth.february` | Number | 0.09 | Fraction of annual orders in February |
+    | `ordersByMonth.march` | Number | 0.09 | Fraction of annual orders in March |
+    | `ordersByMonth.april` | Number | 0.08 | Fraction of annual orders in April |
+    | `ordersByMonth.may` | Number | 0.08 | Fraction of annual orders in May |
+    | `ordersByMonth.june` | Number | 0.08 | Fraction of annual orders in June |
+    | `ordersByMonth.july` | Number | 0.08 | Fraction of annual orders in July |
+    | `ordersByMonth.august` | Number | 0.09 | Fraction of annual orders in August |
+    | `ordersByMonth.september` | Number | 0.09 | Fraction of annual orders in September |
+    | `ordersByMonth.october` | Number | 0.08 | Fraction of annual orders in October |
+    | `ordersByMonth.november` | Number | 0.08 | Fraction of annual orders in November |
+    | `ordersByMonth.december` | Number | 0.08 | Fraction of annual orders in December |
+    | `createdAt` | Date | — | Auto-set to the current timestamp |
+
+    <Note>
+    The monthly fractions in a default configuration sum to 1.0. If you customize individual months, ensure the fractions still add up to 1.0 to avoid under- or over-generating orders.
+    </Note>
+  </Accordion>
+</AccordionGroup>

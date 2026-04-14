@@ -1,0 +1,119 @@
+{
+  "projectType": "api-service",
+  "projectName": "MxRep Backend",
+  "projectDescription": "A Node.js/Express REST API powering the MxRep educational platform — bridging a Roblox production-line simulator with a financial education frontend through role-based endpoints for super-admins, institution admins, professors, and students.",
+  "theme": "luma",
+  "primaryColor": "#4F6AF5",
+  "lightColor": "#EEF1FE",
+  "darkColor": "#1A2266",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "architecture"
+            ]
+          },
+          {
+            "group": "Authentication",
+            "pages": [
+              "auth/overview",
+              "auth/registration",
+              "auth/jwt-rbac"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "guides/environment",
+              "guides/docker",
+              "guides/data-models"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Auth & Registration",
+            "pages": [
+              "api/auth",
+              "api/register"
+            ]
+          },
+          {
+            "group": "Role Panels",
+            "pages": [
+              "api/super-admin-panel",
+              "api/admin-panel",
+              "api/professor-panel",
+              "api/student-panel"
+            ]
+          },
+          {
+            "group": "Roblox Integration",
+            "pages": [
+              "api/roblox"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Role-based access control with four tiers: super-admin, institution admin, professor, and student",
+    "JWT authentication with bcrypt password hashing and email-based registration flows",
+    "Professor-managed simulation games with lifecycle control (draft → active → paused → completed)",
+    "Student run management with financial state tracking (capital, revenue, expenses, production metrics)",
+    "Roblox simulator data ingestion endpoint for production-line simulation data",
+    "Hexagonal architecture separating routes, controllers, use-cases, services, and repositories",
+    "MongoDB Atlas persistence via Mongoose with 15+ interconnected data models",
+    "Email notifications via Nodemailer for registration and invitation workflows",
+    "Rate limiting on sensitive registration endpoints via express-rate-limit",
+    "Docker multi-stage build for production deployment"
+  ],
+  "publicApiSurface": [
+    "POST /tecbooks/mxrep/auth/login",
+    "GET  /tecbooks/mxrep/auth/forgot-password",
+    "POST /tecbooks/mxrep/register/student/request",
+    "GET  /tecbooks/mxrep/register/student/verify-token",
+    "POST /tecbooks/mxrep/register/student/finalize",
+    "POST /tecbooks/mxrep/register/professor/request",
+    "POST /tecbooks/mxrep/register/institution/request",
+    "GET  /tecbooks/mxrep/register/account/verify-token",
+    "POST /tecbooks/mxrep/register/account/setup",
+    "GET  /tecbooks/mxrep/super-admin-panel/get-all-institutions",
+    "GET  /tecbooks/mxrep/super-admin-panel/get-inbox",
+    "POST /tecbooks/mxrep/super-admin-panel/approve-institution-request",
+    "POST /tecbooks/mxrep/super-admin-panel/decline-institution-request",
+    "GET  /tecbooks/mxrep/admin-panel/get-institution-professors",
+    "POST /tecbooks/mxrep/admin-panel/invite-professor",
+    "GET  /tecbooks/mxrep/admin-panel/get-inbox",
+    "POST /tecbooks/mxrep/admin-panel/approve-professor",
+    "POST /tecbooks/mxrep/admin-panel/decline-professor",
+    "GET  /tecbooks/mxrep/professor-panel/get-my-games",
+    "POST /tecbooks/mxrep/professor-panel/create-game",
+    "POST /tecbooks/mxrep/professor-panel/activate-game",
+    "POST /tecbooks/mxrep/professor-panel/complete-game",
+    "GET  /tecbooks/mxrep/professor-panel/get-my-groups",
+    "POST /tecbooks/mxrep/professor-panel/create-group",
+    "GET  /tecbooks/mxrep/professor-panel/get-my-classes",
+    "POST /tecbooks/mxrep/professor-panel/create-class",
+    "GET  /tecbooks/mxrep/professor-panel/get-teams-by-game",
+    "POST /tecbooks/mxrep/professor-panel/create-team",
+    "GET  /tecbooks/mxrep/professor-panel/templates",
+    "POST /tecbooks/mxrep/professor-panel/templates/bom",
+    "GET  /tecbooks/mxrep/student-panel/get-my-games",
+    "GET  /tecbooks/mxrep/student-panel/get-runs",
+    "POST /tecbooks/mxrep/student-panel/create-run",
+    "POST /tecbooks/mxrep/student-panel/activate-run",
+    "POST /tecbooks/mxrep/student-panel/complete-run",
+    "GET  /roblox/sendData"
+  ]
+}

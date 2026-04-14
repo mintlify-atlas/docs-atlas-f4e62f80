@@ -1,80 +1,182 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+title: "Get started: MxRep Backend and your first API call"
+description: "Learn how to clone the MxRep Backend repo, configure environment variables, and make your first authenticated API call to receive a JWT token."
 ---
 
-## Get started in three steps
+MxRep Backend uses JWT-based authentication for all protected endpoints. Before you can call any role-scoped route — student panel, professor panel, or admin panel — you need a valid token. This guide takes you from zero to a working authenticated request in four steps: clone the repo, configure your environment, spin up the server, and exchange credentials for a token.
 
-Get your documentation site running locally and make your first customization.
+<Steps>
 
-### Step 1: Set up your local environment
+  <Step title="Clone the repo and install dependencies">
+    Clone the repository and install the Node.js dependencies.
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+    ```bash
+    git clone https://github.com/famchiyaque/MxRep-Backend.git
+    cd MxRep-Backend
+    npm install
+    ```
 
-### Step 2: Deploy your changes
+    The project targets **Node.js 18+** and uses ES modules (`"type": "module"` in `package.json`). Ensure your Node version supports ESM natively.
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+    Once dependencies are installed, start the development server with hot-reload:
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+    ```bash
+    npm run dev
+    ```
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+    The server starts on port `3000`. You should see the following in your terminal:
 
-### Step 3: Go live
+    ```
+    ✅ Connected to MongoDB Atlas
+    Servidor WebSocket corriendo en http://localhost:3000
+    ```
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+    <Note>
+      `npm run dev` uses **nodemon**, so the server restarts automatically whenever you edit a source file. Use `npm start` for a plain Node process without hot-reload.
+    </Note>
+  </Step>
+
+  <Step title="Set up environment variables">
+    Copy `.env.example` to `.env` and fill in each value before starting the server.
+
+    ```bash
+    cp .env.example .env
+    ```
+
+    Open `.env` and set the following variables:
+
+    | Variable         | Description                                                                 |
+    | ---------------- | --------------------------------------------------------------------------- |
+    | `JWT_SECRET`     | A long, random string used to sign and verify all JWT tokens                |
+    | `MONGO_USER`     | MongoDB Atlas username                                                      |
+    | `MONGO_PASSWORD` | MongoDB Atlas password                                                      |
+    | `GmailUser`      | Gmail address used as the sending account for transactional emails          |
+    | `GmailPassword`  | Gmail app password (not your account password — generate one in Google settings) |
+    | `GmailName`      | Display name and address shown in the `From` header, e.g. `"TecBooks <you@gmail.com>"` |
+    | `SALT_ROUNDS`    | bcrypt cost factor for password hashing — `10` is a safe default            |
+
+    A fully filled-out `.env` looks like this:
+
+    ```bash
+    JWT_SECRET="a-very-long-random-secret-string-here"
+
+    MONGO_USER="myatlasuser"
+    MONGO_PASSWORD="myatlaspassword"
+
+    GmailUser="tecbooks@gmail.com"
+    GmailPassword="abcd efgh ijkl mnop"
+    GmailName='"TecBooks <tecbooks@gmail.com>"'
+
+    SALT_ROUNDS=10
+    ```
+
+    <Warning>
+      Never commit your `.env` file to version control. The `.env.example` file is the only secrets-related file that should be tracked by git.
+    </Warning>
+
+    The `MONGO_USER` and `MONGO_PASSWORD` values are used to construct the MongoDB Atlas connection URI at startup. If either is missing, the server exits immediately with an error.
+  </Step>
+
+  <Step title="Make a login request">
+    With the server running, send a `POST` request to the auth endpoint. The request body must include a registered user's `email` and `password`.
+
+    <CodeGroup>
+
+    ```bash cURL
+    curl -X POST http://localhost:3000/tecbooks/mxrep/auth/login \
+      -H "Content-Type: application/json" \
+      -d '{"email": "user@example.com", "password": "yourpassword"}'
+    ```
+
+    ```javascript fetch
+    const response = await fetch('http://localhost:3000/tecbooks/mxrep/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'user@example.com', password: 'yourpassword' }),
+    });
+
+    const data = await response.json();
+    console.log(data.token);
+    ```
+
+    </CodeGroup>
+
+    A successful response returns a JSON object containing your JWT token and user details:
+
+    ```json
+    {
+      "success": true,
+      "message": "Login successful",
+      "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+      "user": {
+        "_id": "64a1f2c3e4b0a1234567890a",
+        "email": "user@example.com",
+        "firstNames": "Jane",
+        "lastNames": "Doe",
+        "role": "student",
+        "institution": {
+          "name": "Universidad Nacional",
+          "slug": "unal",
+          "city": "Bogotá",
+          "country": "Colombia"
+        }
+      }
+    }
+    ```
+
+    <Note>
+      If you don't have a user account yet, you need to go through the registration flow first. See the [Authentication overview](/auth/overview) for the full request-verify-finalize sequence.
+    </Note>
+  </Step>
+
+  <Step title="Use the token in subsequent requests">
+    Pass the token in the `Authorization` header as a Bearer token on every protected request.
+
+    <CodeGroup>
+
+    ```bash cURL
+    curl http://localhost:3000/tecbooks/mxrep/student-panel/some-endpoint \
+      -H "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+    ```
+
+    ```javascript fetch
+    const token = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...';
+
+    const response = await fetch('http://localhost:3000/tecbooks/mxrep/student-panel/some-endpoint', {
+      headers: { 'Authorization': `Bearer ${token}` },
+    });
+    ```
+
+    </CodeGroup>
+
+    Protected routes verify the token automatically. If the token is missing or invalid, you will receive an error response before any data is accessed.
+
+    | Response code | Meaning                                      |
+    | ------------- | -------------------------------------------- |
+    | `200`         | Request succeeded                            |
+    | `401`         | No token provided                            |
+    | `403`         | Token is invalid or expired                  |
+
+    <Tip>
+      JWT tokens issued by MxRep Backend embed the user's role in the payload. Role-based access control (RBAC) middleware uses this to gate access to role-specific panels. See [JWT and RBAC](/auth/jwt-rbac) for details.
+    </Tip>
+  </Step>
+
+</Steps>
 
 ## Next steps
 
-Now that you have your docs running, explore these key features:
-
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="Authentication overview" icon="lock" href="/auth/overview">
+    Learn the full registration and verification flow for institutions, professors, and students
+  </Card>
+  <Card title="Architecture" icon="sitemap" href="/architecture">
+    Understand how routes, controllers, use-cases, services, and repositories fit together
+  </Card>
+  <Card title="Environment guide" icon="gear" href="/guides/environment">
+    Detailed reference for every environment variable and MongoDB Atlas setup
+  </Card>
+  <Card title="API reference" icon="code" href="/api/auth">
+    Browse all available endpoints organized by role panel
+  </Card>
 </CardGroup>
-
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>
